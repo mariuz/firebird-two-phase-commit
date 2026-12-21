@@ -1,5 +1,11 @@
 [
  {
+  "name": "v1.0.0",
+  "date": "2026-12-21",
+  "commit": "e21e85f565630f2a9a52313875da1efb2a504eb4",
+  "run": "https://github.com/mariuz/firebird-two-phase-commit/actions/runs/50803657787"
+ },
+ {
   "name": "preview",
   "date": "2026-12-21",
   "commit": "72cacf647584ac6d622b97f70ade440274fcfeba",
