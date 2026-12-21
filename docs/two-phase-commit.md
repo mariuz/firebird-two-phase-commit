@@ -199,6 +199,7 @@ sequenceDiagram
 |---|---|---|
 | a database | before its `prepare` | the coordinator gets an error and rolls back the others |
 | a database | after its `prepare` | the transaction is still in limbo when the server is back; recovery ends it |
+| the coordinator's connection to the log | while the decision is written | it may have been written or not. The coordinator must neither commit nor roll back; recovery reads the log and does the right thing |
 | the network | during `prepare` | the coordinator cannot know whether it succeeded. It rolls back; if it did succeed, recovery finds the transaction and rolls it back |
 | the network | during `commit` | the coordinator cannot know either. The decision stands: if the transaction is still in limbo, recovery commits it; if not, it was committed |
 | the coordinator, for good | after `prepare` | the databases wait for ever. An administrator has to [resolve it by hand](operations.md) |

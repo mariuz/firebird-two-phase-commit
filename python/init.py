@@ -19,7 +19,10 @@ def init(accounts=100, balance=1000):
         cur.execute("""recreate table tpc_decisions (
             gtrid varchar(64) character set ascii not null primary key,
             decided_at timestamp default current_timestamp not null)""")
+        # The row that a coordinator locks while it runs, see transfer.py
+        cur.execute('recreate table tpc_coordinator (started_at timestamp)')
         con.commit()
+        cur.execute('insert into tpc_coordinator values (null)')
         cur.execute("""execute block (n integer = ?, b bigint = ?) as
             declare i integer = 1;
             begin

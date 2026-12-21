@@ -1,9 +1,14 @@
 package demo;
 
+import org.firebirdsql.gds.TransactionParameterBuffer;
+import org.firebirdsql.jaybird.fb.constants.TpbItems;
+import org.firebirdsql.jdbc.FirebirdConnection;
+
 import javax.sql.XAConnection;
 import javax.transaction.xa.XAException;
 import javax.transaction.xa.XAResource;
 import javax.transaction.xa.Xid;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -22,15 +27,54 @@ import java.util.UUID;
  * A transfer between two databases with two-phase commit, and its recovery: the same as transfer.py, with the same
  * decision log, so that either program can finish what the other left behind.
  * <pre>
- * java -cp target/demo.jar demo.Transfer &lt;from account&gt; &lt;to account&gt; &lt;amount&gt; [--crash prepared|decided|half]
+ * java -cp target/demo.jar demo.Transfer &lt;from account&gt; &lt;to account&gt; &lt;amount&gt;
  * java -cp target/demo.jar demo.Transfer --recover
  * </pre>
+ * The other options and the exit status are explained in transfer.py.
  * In an application server a transaction manager does all this.
  */
 public final class Transfer {
 
     /** Firebird error code of "transaction is not in limbo". */
     private static final int NOT_IN_LIMBO = 335544353;
+
+    /** The transfer is neither complete nor undone: recovery will end it. */
+    private static final class Unfinished extends Exception {
+        Unfinished(String message) {
+            super(message);
+        }
+    }
+
+    /** Only one coordinator at a time; see CoordinatorLock in transfer.py. */
+    private static final class CoordinatorLock implements AutoCloseable {
+        private static final int TIMEOUT = 5;       // seconds
+        private final XAConnection xaConnection = Banks.connect("bank_a");
+
+        CoordinatorLock() throws SQLException {
+            try {
+                FirebirdConnection connection = xaConnection.getConnection().unwrap(FirebirdConnection.class);
+                connection.setAutoCommit(false);
+                TransactionParameterBuffer tpb = connection.createTransactionParameterBuffer();
+                tpb.addArgument(TpbItems.isc_tpb_write);
+                tpb.addArgument(TpbItems.isc_tpb_read_committed);
+                tpb.addArgument(TpbItems.isc_tpb_rec_version);
+                tpb.addArgument(TpbItems.isc_tpb_wait);
+                tpb.addArgument(TpbItems.isc_tpb_lock_timeout, TIMEOUT);
+                connection.setTransactionParameters(tpb);
+                try (Statement statement = connection.createStatement()) {
+                    statement.executeUpdate("update tpc_coordinator set started_at = current_timestamp");
+                }
+            } catch (SQLException e) {
+                close();
+                throw e;
+            }
+        }
+
+        @Override
+        public void close() {
+            closeQuietly(xaConnection);
+        }
+    }
 
     /** Global transactions whose commit was decided; see DecisionLog in transfer.py. */
     private static final class DecisionLog implements AutoCloseable {
@@ -65,17 +109,41 @@ public final class Transfer {
         }
 
         @Override
-        public void close() throws SQLException {
-            xaConnection.close();
+        public void close() {
+            closeQuietly(xaConnection);
         }
     }
 
-    private static void crashIf(String point, String crash) {
-        if (point.equals(crash)) {
-            System.out.println("crash: " + point);
-            System.out.flush();
-            Runtime.getRuntime().halt(1);       // no clean-up at all, as in a real crash
+    /** The mishaps asked for on the command line. */
+    private static final class Trouble {
+        String crash;
+        String pause;
+
+        void at(String point) throws IOException {
+            if (point.equals(pause)) {
+                System.out.println("paused: " + point);
+                System.in.read();
+            }
+            if (point.equals(crash)) {
+                System.out.println("crash: " + point);
+                System.out.flush();
+                Runtime.getRuntime().halt(1);       // no clean-up at all, as in a real crash
+            }
         }
+    }
+
+    private static void closeQuietly(XAConnection connection) {
+        try {
+            connection.close();
+        } catch (SQLException e) {
+            // it was lost before
+        }
+    }
+
+    /** XAException often says nothing itself. */
+    private static String message(Throwable e) {
+        Throwable t = e.getCause() != null ? e.getCause() : e;
+        return String.valueOf(t.getMessage()).replaceAll("\\s+", " ");
     }
 
     private static void work(XAConnection bank, Xid xid, int account, long amount) throws Exception {
@@ -91,7 +159,7 @@ public final class Transfer {
     }
 
     private static String transfer(Map<String, XAConnection> banks, DecisionLog log,
-            int fromAccount, int toAccount, long amount, String crash) throws Exception {
+            int fromAccount, int toAccount, long amount, Trouble trouble) throws Exception {
         String gtrid = UUID.randomUUID().toString();        // the same for all branches of this transfer
         Map<XAResource, Xid> begun = new LinkedHashMap<>();
         try {
@@ -102,6 +170,7 @@ public final class Transfer {
                 boolean from = name.equals("bank_a");
                 work(bank, xid, from ? fromAccount : toAccount, from ? -amount : amount);
             }
+            trouble.at("working");
             for (var branch : begun.entrySet()) {           // first phase
                 branch.getKey().prepare(branch.getValue());
             }
@@ -110,48 +179,86 @@ public final class Transfer {
                 try {
                     branch.getKey().rollback(branch.getValue());
                 } catch (XAException e2) {
+                    // Go on with the others. Without its connection, this branch is rolled back by the server or,
+                    // if prepared, by the next recovery.
                     e.addSuppressed(e2);
                 }
             }
             throw e;
         }
-        crashIf("prepared", crash);
+        trouble.at("prepared");
 
-        log.commitDecided(gtrid);       // from here on there is no way back
-        crashIf("decided", crash);
-
-        for (var branch : begun.entrySet()) {               // second phase
-            branch.getKey().commit(branch.getValue(), false);
-            crashIf("half", crash);
+        try {
+            log.commitDecided(gtrid);       // from here on there is no way back
+        } catch (SQLException e) {
+            // Was it written or not? Only the log can tell, so leave it to recovery.
+            throw new Unfinished("the decision may not have been written: " + message(e));
         }
-        log.forget(gtrid);
+        trouble.at("decided");
+
+        List<String> problems = new ArrayList<>();
+        for (var branch : begun.entrySet()) {               // second phase
+            try {
+                branch.getKey().commit(branch.getValue(), false);
+            } catch (XAException e) {
+                String name = new String(branch.getValue().getBranchQualifier(), StandardCharsets.UTF_8);
+                problems.add(name + ": " + message(e));     // not a "no", only a "not yet"
+            }
+            trouble.at("half");
+        }
+        if (!problems.isEmpty()) {
+            throw new Unfinished("decided, but not committed everywhere: " + String.join("; ", problems));
+        }
+        try {
+            log.forget(gtrid);
+        } catch (SQLException e) {
+            // the transfer is complete, and recovery will tidy up
+        }
         return gtrid;
     }
 
-    /** Finish what an interrupted run left behind; see recover() in transfer.py. */
-    private static void recover(Map<String, XAConnection> banks, DecisionLog log) throws Exception {
+    /**
+     * Finish what an interrupted run left behind; see recover() in transfer.py.
+     *
+     * @param banks receives the connections
+     * @return the problems by bank
+     */
+    private static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log) throws SQLException {
         Set<String> decided = log.decided();
-        for (String name : banks.keySet()) {
-            XAResource resource = banks.get(name).getXAResource();
-            for (Xid xid : resource.recover(XAResource.TMSTARTRSCAN | XAResource.TMENDRSCAN)) {
-                if (xid.getFormatId() != Banks.FORMAT_ID) continue;     // not ours
-                String gtrid = new String(xid.getGlobalTransactionId(), StandardCharsets.UTF_8);
-                boolean commit = decided.contains(gtrid);
-                try {
-                    if (commit) {
-                        resource.commit(xid, false);
-                    } else {
-                        resource.rollback(xid);
-                    }
-                } catch (XAException e) {
-                    // Jaybird 6.0.7 also returns transactions that were resolved earlier
-                    if (isNotInLimbo(e)) continue;
-                    throw e;
-                }
-                System.out.println(name + (commit ? ": committed " : ": rolled back ") + gtrid);
+        Map<String, String> problems = new LinkedHashMap<>();
+        for (String name : List.of("bank_a", "bank_b")) {
+            try {
+                banks.put(name, Banks.connect(name));
+                recover(name, banks.get(name).getXAResource(), decided);
+            } catch (SQLException | XAException e) {
+                problems.put(name, message(e));             // go on with the others
             }
         }
-        for (String gtrid : decided) log.forget(gtrid);     // every branch is resolved now
+        if (problems.isEmpty()) {
+            // Every branch is resolved. Otherwise the decisions are still needed.
+            for (String gtrid : decided) log.forget(gtrid);
+        }
+        return problems;
+    }
+
+    private static void recover(String name, XAResource resource, Set<String> decided) throws XAException {
+        for (Xid xid : resource.recover(XAResource.TMSTARTRSCAN | XAResource.TMENDRSCAN)) {
+            if (xid.getFormatId() != Banks.FORMAT_ID) continue;     // not ours
+            String gtrid = new String(xid.getGlobalTransactionId(), StandardCharsets.UTF_8);
+            boolean commit = decided.contains(gtrid);
+            try {
+                if (commit) {
+                    resource.commit(xid, false);
+                } else {
+                    resource.rollback(xid);
+                }
+            } catch (XAException e) {
+                // Jaybird 6.0.7 also returns transactions that were resolved earlier
+                if (isNotInLimbo(e)) continue;
+                throw e;
+            }
+            System.out.println(name + (commit ? ": committed " : ": rolled back ") + gtrid);
+        }
     }
 
     private static boolean isNotInLimbo(Throwable e) {
@@ -161,19 +268,61 @@ public final class Transfer {
         return false;
     }
 
-    private static long balance(XAConnection bank, int account) throws SQLException {
-        try (Connection connection = bank.getConnection()) {
-            return Banks.balance(connection, account);
+    private static void printBalance(Map<String, XAConnection> banks, String bank, int account) {
+        String balance;
+        try (Connection connection = banks.get(bank).getConnection()) {
+            balance = String.valueOf(Banks.balance(connection, account));
+        } catch (SQLException e) {
+            balance = message(e);               // the transfer is complete all the same
+        }
+        System.out.printf("%s account %d: %s%n", bank, account, balance);
+    }
+
+    /** Returns the exit status. */
+    private static int run(boolean onlyRecover, List<Integer> numbers, Trouble trouble) {
+        CoordinatorLock lock;
+        try {
+            lock = new CoordinatorLock();
+        } catch (SQLException e) {
+            System.err.println("cannot get the lock in bank_a, is another coordinator running? " + message(e));
+            return 1;
+        }
+        Map<String, XAConnection> banks = new LinkedHashMap<>();
+        try (lock; DecisionLog log = new DecisionLog()) {
+            Map<String, String> problems = recover(banks, log);
+            problems.forEach((name, problem) ->
+                    System.err.println("recovery not complete, " + name + ": " + problem));
+            if (!problems.isEmpty()) {
+                if (!onlyRecover) System.err.println("nothing transferred: all databases are needed");
+                return 1;
+            }
+            if (!onlyRecover) {
+                int from = numbers.get(0), to = numbers.get(1), amount = numbers.get(2);
+                String gtrid = transfer(banks, log, from, to, amount, trouble);
+                System.out.printf("transferred %d (%s)%n", amount, gtrid);
+                printBalance(banks, "bank_a", from);
+                printBalance(banks, "bank_b", to);
+            }
+            return 0;
+        } catch (Unfinished e) {
+            System.err.println("not finished, run --recover: " + e.getMessage());
+            return 3;
+        } catch (Exception e) {
+            System.err.println("nothing transferred: " + message(e));
+            return 1;
+        } finally {
+            banks.values().forEach(Transfer::closeQuietly);
         }
     }
 
-    public static void main(String[] args) throws Exception {
-        String crash = null;
+    public static void main(String[] args) {
+        Trouble trouble = new Trouble();
         boolean onlyRecover = false;
         List<Integer> numbers = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-            case "--crash" -> crash = args[++i];
+            case "--crash" -> trouble.crash = args[++i];
+            case "--pause" -> trouble.pause = args[++i];
             case "--recover" -> onlyRecover = true;
             default -> numbers.add(Integer.valueOf(args[i]));
             }
@@ -182,27 +331,6 @@ public final class Transfer {
             System.err.println("give two accounts and an amount, or --recover");
             System.exit(2);
         }
-
-        Map<String, XAConnection> banks = new LinkedHashMap<>();
-        banks.put("bank_a", Banks.connect("bank_a"));
-        banks.put("bank_b", Banks.connect("bank_b"));
-        int status = 0;
-        try (DecisionLog log = new DecisionLog()) {
-            recover(banks, log);
-            if (!onlyRecover) {
-                int from = numbers.get(0), to = numbers.get(1), amount = numbers.get(2);
-                try {
-                    String gtrid = transfer(banks, log, from, to, amount, crash);
-                    System.out.printf("transferred %d (%s)%n", amount, gtrid);
-                    System.out.printf("bank_a account %d: %d%n", from, balance(banks.get("bank_a"), from));
-                    System.out.printf("bank_b account %d: %d%n", to, balance(banks.get("bank_b"), to));
-                } catch (SQLException e) {
-                    System.err.println("nothing transferred: " + e.getMessage());
-                    status = 1;
-                }
-            }
-        }
-        for (XAConnection bank : banks.values()) bank.close();
-        System.exit(status);
+        System.exit(run(onlyRecover, numbers, trouble));
     }
 }

@@ -73,6 +73,28 @@ bank_b: committed 6c1c1c0e-...
 Try `--crash prepared` (no decision yet, so recovery rolls back) and `--crash half` (one database committed, the
 other did not). `demo.Transfer` takes the same options as `transfer.py`, so you can swap the roles.
 
+### Lose a server in the middle
+
+`--pause` waits for the Enter key at one of the points `working`, `prepared` and `decided`, so that there is time to
+break something:
+
+```console
+$ python python/transfer.py 1 2 50 --pause decided
+paused: decided
+```
+
+Now run `docker compose stop bank_b` in another terminal and press Enter. The transfer is decided, so it is not undone:
+
+```console
+not finished, run --recover: decided, but not committed everywhere: bank_b: ...
+```
+
+Start the server again with `docker compose start bank_b`, and either program finishes the work with `--recover`. While
+one program is paused, the other one refuses to start: only one coordinator may be at work.
+
+The exit status is 0 if everything is done, 1 if nothing was transferred or recovery is not complete, and 3 if the
+transfer is not finished.
+
 ### One step at a time
 
 `tool.py` and `demo.Tool` have the same commands. One global transaction, with a branch prepared by each driver
@@ -113,7 +135,7 @@ ROADMAP.md  TODO.md
 ## Tests and benchmark
 
 ```bash
-python -m unittest discover tests -v        # about a minute; resets the tables
+python -m unittest discover tests -v        # a few minutes; resets the tables
 
 mkdir -p results
 python python/init.py
@@ -126,7 +148,7 @@ The [workflow](.github/workflows/test.yml) runs the tests on Firebird 3, 4, 5 an
 version locally: `docker compose down -v`, then `FIREBIRD_VERSION=4 docker compose up -d --wait`.
 
 `BANK_A` and `BANK_B` (`host:port:path`), `FB_USER` and `FB_PASSWORD` point both sides to other databases.
-**The tests and `init.py` drop and recreate the tables `accounts` and `tpc_decisions`, and `init.py` rolls back
+**The tests and `init.py` drop and recreate the tables `accounts`, `tpc_decisions` and `tpc_coordinator`, and `init.py` rolls back
 every transaction in limbo that it recognises**, so do not point them at a database you care about.
 
 `docker compose down -v` removes everything.

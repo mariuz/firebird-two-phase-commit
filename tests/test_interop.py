@@ -3,8 +3,11 @@
 Needs the servers of compose.yaml and java/target/demo.jar. The tests reset the
 tables of the demo.
 """
+import os
+import socket
 import subprocess
 import sys
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -14,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'python'))
 
 import firebirdsql                              # noqa: E402
 import init                                     # noqa: E402
-from banks import FORMAT_ID, connect            # noqa: E402
+from banks import DATABASES, FORMAT_ID, connect # noqa: E402
 
 JAR = str(ROOT / 'java' / 'target' / 'demo.jar')
 PROGRAMS = {
@@ -26,9 +29,10 @@ PROGRAMS = {
 LANGUAGES = ('python', 'java')
 
 
-def run(language, program, *args, ok=True):
+def run(language, program, *args, ok=True, env=None):
     p = subprocess.run(PROGRAMS[language, program] + [str(a) for a in args],
-                       capture_output=True, text=True, encoding='utf-8', timeout=60)
+                       capture_output=True, text=True, encoding='utf-8', timeout=60, stdin=subprocess.DEVNULL,
+                       env=dict(os.environ, **(env or {})))
     if ok and p.returncode != 0:
         raise AssertionError('%s %s %s failed:\n%s%s' % (language, program, args, p.stdout, p.stderr))
     return p
@@ -68,6 +72,59 @@ def as_listed(gtrid, bqual):
     def to_hex(s):
         return s if s.startswith('hex:') else 'hex:' + s.encode('utf-8').hex()
     return [str(FORMAT_ID), to_hex(gtrid), to_hex(bqual)]
+
+
+class Proxy:
+    """Stands between a program and one server, until the line is cut."""
+    def __init__(self, bank):
+        host, port, self.path = DATABASES[bank].split(':', 2)
+        self.server = (host, int(port))
+        self.sockets = []
+        self.listener = socket.create_server(('127.0.0.1', 0))
+        self.env = {bank.upper(): '127.0.0.1:%d:%s' % (self.listener.getsockname()[1], self.path)}
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            server = socket.create_connection(self.server)
+            self.sockets += [client, server]
+            for a, b in ((client, server), (server, client)):
+                threading.Thread(target=self.copy, args=(a, b), daemon=True).start()
+
+    @staticmethod
+    def copy(source, target):
+        try:
+            while data := source.recv(65536):
+                target.sendall(data)
+            target.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def cut(self):
+        # shutdown wakes up the threads that wait in accept() and recv(), close alone does not
+        for s in [self.listener] + self.sockets:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
+
+def transfer_with_lost_bank(language, bank, point):
+    """Transfer 10, and lose the connections to one bank at this point."""
+    proxy = Proxy(bank)
+    with subprocess.Popen(PROGRAMS[language, 'transfer'] + ['1', '1', '10', '--pause', point],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          env=dict(os.environ, **proxy.env)) as p:
+        paused = p.stdout.readline()
+        proxy.cut()
+        out, err = p.communicate('\n', timeout=60)
+    assert paused.strip() == 'paused: ' + point, paused + out + err
+    return p.returncode, out, err
 
 
 class InteropTest(unittest.TestCase):
@@ -152,6 +209,81 @@ class InteropTest(unittest.TestCase):
                     self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
                     self.assertEqual(balances(), (990, 1010) if committed else (1000, 1000))
                     self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_connection_lost_before_prepare(self):
+        """One rollback fails, the other is done, nothing stays behind."""
+        for language in LANGUAGES:
+            for bank in ('bank_a', 'bank_b'):
+                with self.subTest(language=language, bank=bank):
+                    status, out, err = transfer_with_lost_bank(language, bank, 'working')
+                    self.assertEqual(status, 1, err)
+                    self.assertIn('nothing transferred', err)
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (1000, 1000))
+
+    def test_connection_lost_before_decision(self):
+        """The decision cannot be written: recovery rolls back."""
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                status, out, err = transfer_with_lost_bank(language, 'bank_a', 'prepared')
+                self.assertEqual(status, 3, err)
+                self.assertIn('not finished', err)
+                self.assertEqual(len(in_limbo('bank_a') + in_limbo('bank_b')), 2)
+                run(language, 'transfer', '--recover')
+                self.assertEqual(balances(), (1000, 1000))
+
+    def test_connection_lost_before_commit(self):
+        """The transfer is decided: it is reported as not finished, the other
+        database is committed all the same, and recovery ends it."""
+        for language in LANGUAGES:
+            for bank, other in (('bank_a', 'bank_b'), ('bank_b', 'bank_a')):
+                with self.subTest(language=language, bank=bank):
+                    init.init(accounts=5, balance=1000)
+                    status, out, err = transfer_with_lost_bank(language, bank, 'decided')
+                    self.assertEqual(status, 3, err)
+                    self.assertIn('not committed everywhere: ' + bank, err)
+                    self.assertNotIn('nothing transferred', err)
+                    self.assertEqual((len(in_limbo(bank)), len(in_limbo(other))), (1, 0))
+                    run(language, 'transfer', '--recover')
+                    self.assertEqual(balances(), (990, 1010))
+                    self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_one_coordinator(self):
+        """Recovery keeps away from a transfer that is under way."""
+        for first in LANGUAGES:
+            for second in LANGUAGES:
+                with self.subTest(first=first, second=second):
+                    init.init(accounts=5, balance=1000)
+                    with subprocess.Popen(PROGRAMS[first, 'transfer'] + ['1', '1', '10', '--pause', 'prepared'],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+                        self.assertEqual(p.stdout.readline().strip(), 'paused: prepared')
+                        q = run(second, 'transfer', '--recover', ok=False)
+                        limbo = len(in_limbo('bank_a') + in_limbo('bank_b'))
+                        out, _ = p.communicate('\n', timeout=60)
+                    self.assertEqual(q.returncode, 1)
+                    self.assertIn('another coordinator', q.stderr)
+                    self.assertEqual(limbo, 2)
+                    self.assertEqual(p.returncode, 0)
+                    self.assertIn('transferred 10', out)
+                    self.assertEqual(balances(), (990, 1010))
+
+    def test_recovery_without_one_database(self):
+        """What can be resolved is, and the decision is kept for the rest."""
+        away = {'BANK_B': 'localhost:1:/nowhere.fdb'}
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                init.init(accounts=5, balance=1000)
+                run(language, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)
+                p = run(language, 'transfer', '--recover', ok=False, env=away)
+                self.assertEqual(p.returncode, 1)
+                self.assertIn('recovery not complete, bank_b', p.stderr)
+                self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (0, 1))
+                self.assertEqual(len(query('bank_a', 'select gtrid from tpc_decisions')), 1)
+                p = run(language, 'transfer', 1, 1, 10, ok=False, env=away)
+                self.assertIn('nothing transferred', p.stderr)
+                run(language, 'transfer', '--recover')
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 
     def test_resolved_are_kept(self):
         """Firebird keeps a row for every recovered transaction. Jaybird 6.0.7

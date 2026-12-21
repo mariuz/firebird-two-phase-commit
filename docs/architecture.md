@@ -11,6 +11,7 @@ flowchart LR
     subgraph SA["Server of bank_a, port 13051"]
         A[("accounts")]
         L[("tpc_decisions")]
+        K[("tpc_coordinator")]
     end
     subgraph SB["Server of bank_b, port 13052"]
         B[("accounts")]
@@ -21,6 +22,8 @@ flowchart LR
     T2 -- branch --> A
     T2 -- branch --> B
     T2 -. "decision, own connection" .-> L
+    T1 -. "lock, own connection" .-> K
+    T2 -. "lock, own connection" .-> K
 ```
 
 The two coordinators are the same program in two languages. They share the databases, the format ID, the format of the
@@ -40,9 +43,12 @@ erDiagram
         varchar gtrid PK "global transaction ID"
         timestamp decided_at
     }
+    tpc_coordinator {
+        timestamp started_at "a single row"
+    }
 ```
 
-`accounts` is in both databases, `tpc_decisions` is used in `bank_a` only. `init.py` creates both tables everywhere, to
+`accounts` is in both databases, the other two are used in `bank_a` only. `init.py` creates all tables everywhere, to
 keep it simple. There is no foreign key between them: the decision log knows nothing about accounts.
 
 The check on `balance` is there for the tests. A transfer that is too large fails in `bank_a`, and `bank_b` must not
@@ -59,7 +65,8 @@ flowchart TD
     C --> F["Delete gtrid from tpc_decisions, commit"]
     W -- error --> R["In each database begun:<br/>tpc_rollback"]
     P -- error --> R
-    C -- error --> X["Leave the entry: recovery finishes"]
+    D -- error --> X["Not finished:<br/>leave it to recovery"]
+    C -- "error, after trying all" --> X
 ```
 
 | Step | `transfer.py` | `Transfer.java` |
@@ -68,7 +75,8 @@ flowchart TD
 | decision | `DecisionLog.commit_decided()` | `DecisionLog.commitDecided()` |
 | forget | `DecisionLog.forget()` | `DecisionLog.forget()` |
 | recovery | `recover()` | `recover()` |
-| simulated crash | `crash_if()`, `os._exit` | `crashIf()`, `Runtime.halt` |
+| lock | `CoordinatorLock` | `CoordinatorLock` |
+| simulated crash, pause | `Trouble`, `os._exit` | `Trouble`, `Runtime.halt` |
 
 `os._exit` and `Runtime.halt` end the process without any clean-up: no `finally`, no closing of connections. An
 exception would not be a fair test of a crash.
@@ -85,15 +93,47 @@ flowchart TD
     C -- yes --> D{"gtrid decided?"}
     D -- yes --> E["Commit"]
     D -- no --> F["Roll back"]
-    N --> G["All databases done:<br/>delete the decisions read at the start"]
+    N --> G{"All databases<br/>done?"}
     E --> G
     F --> G
+    G -- yes --> H["Delete the decisions<br/>read at the start"]
+    G -- "no, one is missing" --> K["Keep them<br/>for the next recovery"]
 ```
 
-* **Reading the log first is safe** only because no other coordinator is at work. If one were, a transfer could be
-  prepared and decided after the log was read, and would be rolled back by mistake.
+* **Reading the log first is safe** only because no other coordinator is at work, see below. If one were, a transfer
+  could be prepared and decided after the log was read, and would be rolled back by mistake.
+* **A database that cannot be reached does not stop the others.** Its part stays in limbo, the decisions are kept, and
+  no new transfer begins until recovery is complete.
 * **The entries are deleted last.** If recovery itself crashes, the next one finds everything it needs and starts again.
   What was already resolved is no longer in limbo.
+
+## One coordinator at a time
+
+Recovery sees a transaction in limbo and cannot tell whether its coordinator has crashed or is just between the two
+phases. So there must be no other one. Each program changes the single row of `tpc_coordinator` when it starts and leaves
+that transaction open until it ends:
+
+```mermaid
+sequenceDiagram
+    participant P as transfer.py
+    participant A as bank_a
+    participant J as Transfer.java
+    P->>A: update tpc_coordinator
+    A-->>P: done, the row is locked
+    J->>A: update tpc_coordinator
+    Note over A: waits up to 5 seconds
+    A--xJ: lock timeout
+    Note over J: another coordinator is running
+    P->>A: end of the program, rollback
+    J->>A: next try: update tpc_coordinator
+    A-->>J: done
+```
+
+* **A crash releases the lock**, because the server rolls back the transaction of a lost connection. A lock file, or a
+  column "running", would stay.
+* **The timeout of 5 seconds** gives the server time to notice a crash. If the computer of the coordinator disappears
+  without closing its connections, it can take much longer.
+* The lock is in the same database as the decision log. Without `bank_a` nothing can be decided anyway.
 
 ## Design decisions
 
@@ -109,6 +149,9 @@ flowchart TD
 The price of the log in `bank_a`: when that server is down, nothing can be decided or recovered. A transfer needs both
 servers anyway, but recovery in `bank_b` has to wait.
 
+The lock allows one transfer at a time, which is fine for a program that is started for each transfer. A server that makes
+many at once would take the lock once, recover once, and then run its transfers in parallel.
+
 ## The tests
 
 [test_interop.py](../tests/test_interop.py) starts the programs as a user would, as separate processes, and looks at the
@@ -122,6 +165,14 @@ databases afterwards with SQL, not with the recovery of either driver.
 | `test_mixed_transaction` | one global transaction, one branch by each driver |
 | `test_transfer` | a transfer changes both databases, a refused one neither |
 | `test_crash_and_recover` | a crash at three points in one language, recovery in the other |
+| `test_connection_lost_before_prepare` | nothing is transferred, and nothing stays in limbo |
+| `test_connection_lost_before_decision` | the outcome is unknown, and recovery rolls back |
+| `test_connection_lost_before_commit` | the other database is committed, and recovery ends the transfer |
+| `test_one_coordinator` | recovery refuses to run during a transfer, in all combinations of the languages |
+| `test_recovery_without_one_database` | what can be resolved is, and the decision is kept for the rest |
 | `test_resolved_are_kept` | the rows that recovery leaves behind, and what Jaybird makes of them |
+
+For the lost connections the test puts a small proxy between the program and a server, pauses the program at the point in
+question, and cuts the line.
 
 What is not tested yet is in the [to-do list](../TODO.md).

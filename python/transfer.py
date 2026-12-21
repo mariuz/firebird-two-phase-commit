@@ -1,18 +1,77 @@
 """A transfer between two databases with two-phase commit, and its recovery.
 
-    python transfer.py <from account> <to account> <amount> [--crash prepared|decided|half]
+    python transfer.py <from account> <to account> <amount>
     python transfer.py --recover
 
 The first account is in bank_a, the second one in bank_b. This program is the
 coordinator: it decides whether the transfer is committed, and it alone.
+
+Exit status: 0 done, 1 nothing transferred or recovery incomplete, 3 the
+transfer is not finished and the next recovery will end it.
+
+To see what happens when something goes wrong:
+
+    --crash prepared|decided|half       end the program at this point
+    --pause working|prepared|decided    wait there for the Enter key; meanwhile stop
+                                        a server, or start another coordinator
 """
 import argparse
 import os
+import sys
 import uuid
 
 import firebirdsql
+from firebirdsql.consts import (
+    isc_tpb_lock_timeout, isc_tpb_read_committed, isc_tpb_rec_version, isc_tpb_version3, isc_tpb_wait, isc_tpb_write)
+from firebirdsql.fbcore import Cursor, Transaction
 
-from banks import FORMAT_ID, add_to_balance, balance, connect
+from banks import DATABASES, FORMAT_ID, add_to_balance, balance, connect
+
+# What the driver raises when the server refuses something, or is gone
+ERRORS = (firebirdsql.Error, OSError)
+
+
+class Unfinished(Exception):
+    """The transfer is neither complete nor undone: recovery will end it."""
+
+
+def message(error):
+    return ' '.join(str(error).split()) or type(error).__name__
+
+
+def close(con):
+    try:
+        con.close()
+    except ERRORS:
+        pass                # it was lost before
+
+
+class CoordinatorLock:
+    """Only one coordinator at a time.
+
+    Recovery cannot tell a transfer that crashed from one that another
+    coordinator is working on. So every coordinator changes the same row of
+    bank_a first, and leaves that transaction open until it ends. If it
+    crashes, the server rolls the transaction back, and the lock is gone.
+    """
+    TIMEOUT = 5             # seconds; the server may need a moment to notice a crash
+
+    def __init__(self):
+        self.con = connect('bank_a')
+        transaction = Transaction(self.con)
+        # The driver has no lock timeout among its isolation levels
+        tpb = bytes([isc_tpb_version3, isc_tpb_write, isc_tpb_read_committed, isc_tpb_rec_version,
+                     isc_tpb_wait, isc_tpb_lock_timeout, 4]) + self.TIMEOUT.to_bytes(4, 'little')
+        transaction.transaction_parameter_block = [tpb] * len(transaction.transaction_parameter_block)
+        transaction.begin()
+        try:
+            Cursor(transaction).execute('update tpc_coordinator set started_at = current_timestamp')
+        except ERRORS:
+            self.close()
+            raise
+
+    def close(self):
+        close(self.con)
 
 
 class DecisionLog:
@@ -47,16 +106,24 @@ class DecisionLog:
         return gtrids
 
     def close(self):
-        self.con.close()
+        close(self.con)
 
 
-def crash_if(point, crash):
-    if point == crash:
-        print('crash:', point, flush=True)
-        os._exit(1)         # no clean-up at all, as in a real crash
+class Trouble:
+    """The mishaps asked for on the command line."""
+    def __init__(self, crash=None, pause=None):
+        self.crash, self.pause = crash, pause
+
+    def at(self, point):
+        if point == self.pause:
+            print('paused:', point, flush=True)
+            sys.stdin.readline()
+        if point == self.crash:
+            print('crash:', point, flush=True)
+            os._exit(1)     # no clean-up at all, as in a real crash
 
 
-def transfer(banks, log, from_account, to_account, amount, crash=None):
+def transfer(banks, log, from_account, to_account, amount, trouble):
     gtrid = str(uuid.uuid4())       # the same for all branches of this transfer
     begun = []
     try:
@@ -65,68 +132,111 @@ def transfer(banks, log, from_account, to_account, amount, crash=None):
             begun.append(con)
         add_to_balance(banks['bank_a'], from_account, -amount)
         add_to_balance(banks['bank_b'], to_account, amount)
+        trouble.at('working')
         for con in begun:                               # first phase
             con.tpc_prepare()
     except Exception:
         for con in begun:
-            con.tpc_rollback()
+            try:
+                con.tpc_rollback()
+            except ERRORS:
+                # Go on with the others. Without its connection, this branch is
+                # rolled back by the server or, if prepared, by the next recovery.
+                pass
         raise
-    crash_if('prepared', crash)
+    trouble.at('prepared')
 
-    log.commit_decided(gtrid)       # from here on there is no way back
-    crash_if('decided', crash)
+    try:
+        log.commit_decided(gtrid)   # from here on there is no way back
+    except ERRORS as e:
+        # Was it written or not? Only the log can tell, so leave it to recovery.
+        raise Unfinished('the decision may not have been written: ' + message(e))
+    trouble.at('decided')
 
-    for con in begun:                                   # second phase
-        con.tpc_commit()
-        crash_if('half', crash)
-    log.forget(gtrid)
+    problems = []
+    for name, con in banks.items():                     # second phase
+        try:
+            con.tpc_commit()
+        except ERRORS as e:
+            problems.append('%s: %s' % (name, message(e)))      # not a "no", only a "not yet"
+        trouble.at('half')
+    if problems:
+        raise Unfinished('decided, but not committed everywhere: ' + '; '.join(problems))
+    try:
+        log.forget(gtrid)
+    except ERRORS:
+        pass                        # the transfer is complete, and recovery will tidy up
     return gtrid
 
 
-def recover(banks, log):
-    """Finish what an interrupted run left behind. Run it at start-up, while no
-    other coordinator with the same FORMAT_ID is at work."""
+def recover(log):
+    """Finish what an interrupted run left behind. The caller must hold the
+    CoordinatorLock. Returns the connections, and the problems by bank."""
     decided = log.decided()
-    for name, con in banks.items():
-        for xid in con.tpc_recover():
-            if xid.format_id != FORMAT_ID:
-                continue            # not ours
-            if xid.gtrid in decided:
-                con.tpc_commit(xid)
-                print('%s: committed %s' % (name, xid.gtrid))
-            else:
-                con.tpc_rollback(xid)
-                print('%s: rolled back %s' % (name, xid.gtrid))
-    # Every branch is resolved now
-    for gtrid in decided:
-        log.forget(gtrid)
+    banks, problems = {}, {}
+    for name in DATABASES:
+        try:
+            con = banks[name] = connect(name)
+            for xid in con.tpc_recover():
+                if xid.format_id != FORMAT_ID:
+                    continue        # not ours
+                if xid.gtrid in decided:
+                    con.tpc_commit(xid)
+                    print('%s: committed %s' % (name, xid.gtrid))
+                else:
+                    con.tpc_rollback(xid)
+                    print('%s: rolled back %s' % (name, xid.gtrid))
+        except ERRORS as e:
+            problems[name] = message(e)                 # go on with the others
+    if not problems:
+        # Every branch is resolved. Otherwise the decisions are still needed.
+        for gtrid in decided:
+            log.forget(gtrid)
+    return banks, problems
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('transfer', nargs='*', type=int, metavar='from to amount')
-    parser.add_argument('--crash', choices=['prepared', 'decided', 'half'])
     parser.add_argument('--recover', action='store_true', help='only finish interrupted transfers')
+    parser.add_argument('--crash', choices=['prepared', 'decided', 'half'])
+    parser.add_argument('--pause', choices=['working', 'prepared', 'decided'])
     args = parser.parse_args()
     if len(args.transfer) != (0 if args.recover else 3):
         parser.error('give two accounts and an amount, or --recover')
 
-    banks = {name: connect(name) for name in ('bank_a', 'bank_b')}
-    log = DecisionLog()
     try:
-        recover(banks, log)
+        lock = CoordinatorLock()
+    except ERRORS as e:
+        raise SystemExit('cannot get the lock in bank_a, is another coordinator running? ' + message(e))
+    log, banks = None, {}
+    try:
+        log = DecisionLog()
+        banks, problems = recover(log)
+        for name, problem in problems.items():
+            print('recovery not complete, %s: %s' % (name, problem), file=sys.stderr)
+        if problems:
+            raise SystemExit(1 if args.recover else 'nothing transferred: all databases are needed')
         if not args.recover:
             from_account, to_account, amount = args.transfer
-            gtrid = transfer(banks, log, from_account, to_account, amount, args.crash)
+            gtrid = transfer(banks, log, from_account, to_account, amount, Trouble(args.crash, args.pause))
             print('transferred %d (%s)' % (amount, gtrid))
-            print('bank_a account %d: %d' % (from_account, balance(banks['bank_a'], from_account)))
-            print('bank_b account %d: %d' % (to_account, balance(banks['bank_b'], to_account)))
-    except firebirdsql.DatabaseError as e:
-        raise SystemExit('nothing transferred: ' + str(e).strip())
+            for name, account in (('bank_a', from_account), ('bank_b', to_account)):
+                try:
+                    print('%s account %d: %d' % (name, account, balance(banks[name], account)))
+                except ERRORS as e:             # the transfer is complete all the same
+                    print('%s account %d: %s' % (name, account, message(e)))
+    except Unfinished as e:
+        print('not finished, run --recover: ' + str(e), file=sys.stderr)
+        raise SystemExit(3)
+    except (LookupError,) + ERRORS as e:
+        raise SystemExit('nothing transferred: ' + message(e))
     finally:
-        log.close()
         for con in banks.values():
-            con.close()
+            close(con)
+        if log:
+            log.close()
+        lock.close()
 
 
 if __name__ == '__main__':

@@ -79,31 +79,60 @@ try:
         con.tpc_prepare()
 except Exception:
     for con in begun:                               # ... or none
-        con.tpc_rollback()
+        try:
+            con.tpc_rollback()
+        except ERRORS:
+            pass                                    # go on with the others
     raise
 
-log.commit_decided(gtrid)                           # on disk, in a transaction of its own
+try:
+    log.commit_decided(gtrid)                       # on disk, in a transaction of its own
+except ERRORS as e:
+    raise Unfinished(...)                           # written or not? Recovery will see
 
-for con in begun:                                   # second phase
-    con.tpc_commit()
+problems = []
+for name, con in banks.items():                     # second phase
+    try:
+        con.tpc_commit()
+    except ERRORS as e:
+        problems.append(...)                        # not a "no", only a "not yet"
+if problems:
+    raise Unfinished(...)                           # the entry stays in the log
 log.forget(gtrid)
 ```
 
-And at start-up, before any new transfer:
+And at start-up, before any new transfer, with the [lock](architecture.md#one-coordinator-at-a-time) held:
 
 ```python
 decided = log.decided()
-for con in banks.values():
-    for xid in con.tpc_recover():
-        if xid.format_id != FORMAT_ID:
-            continue                                # another program's
-        if xid.gtrid in decided:
-            con.tpc_commit(xid)
-        else:
-            con.tpc_rollback(xid)
-for gtrid in decided:
-    log.forget(gtrid)
+for name in DATABASES:
+    try:
+        con = connect(name)
+        for xid in con.tpc_recover():
+            if xid.format_id != FORMAT_ID:
+                continue                            # another program's
+            if xid.gtrid in decided:
+                con.tpc_commit(xid)
+            else:
+                con.tpc_rollback(xid)
+    except ERRORS as e:
+        problems[name] = e                          # go on with the others
+if not problems:
+    for gtrid in decided:                           # otherwise they are still needed
+        log.forget(gtrid)
 ```
+
+### What to tell the caller
+
+There are three outcomes, not two:
+
+| Failure | Tell the caller |
+|---|---|
+| before the decision | nothing was transferred; it can be tried again |
+| while the decision is written | unknown until recovery: do **not** try again |
+| after the decision | the transfer will be completed: do **not** try again |
+
+Reporting one of the last two as an ordinary failure invites the user to do it again, and to transfer the money twice.
 
 ## Mistakes to avoid
 
@@ -114,7 +143,8 @@ transfer. This is the one rule everything depends on.
 not "no". Do not roll back the others. Leave the entry in the log and let recovery finish.
 
 **Running recovery beside a coordinator that is working.** Recovery cannot tell a crashed transfer from one that
-is between its two phases right now. Run it at start-up, with one coordinator per format ID.
+is between its two phases right now. Run it at start-up, and make sure that there is only one coordinator, for example
+[with a lock](architecture.md#one-coordinator-at-a-time).
 
 **Rolling back what is not yours.** Other programs may prepare transactions in the same database. Check the format
 ID.
@@ -137,6 +167,10 @@ administrator [resolves it by hand](operations.md).
 * Preparing a statement in auto-commit mode starts a local transaction, after which `resource.start()` fails with
   `Transaction already started`. For statements that are kept over several transactions, prepare them with
   auto-commit off, commit, and switch auto-commit on again, as `Bench.java` does.
+* **Give your `Xid` class `equals()` and `hashCode()`**, or use the same object throughout. A record with arrays in it
+  compares them by identity. When Jaybird does not recognise an ID, it commits through a new connection, as in
+  recovery. Firebird 3 to 5 accept that, only slower and with a row left behind. Firebird 6 refuses, because the
+  first connection still holds the transaction.
 * `resource.end()` is needed before `prepare`, `commit` or `rollback`.
 * `resource.commit(xid, true)` is the single-phase commit, for a transaction that was not prepared. The second
   phase is `commit(xid, false)`.

@@ -21,13 +21,13 @@ flowchart TB
 
 ## 1. Correct in every failure
 
-The crashes of the program are covered. The failures of everything else are explained in the documentation, but not all of
-them are handled and tested.
-
-- [ ] An error in the second phase is reported as "decided, not finished", and tried again
+- [x] An error in the second phase is reported as "not finished", and the other databases are committed all the same
+- [x] A lost connection does not keep the other databases from being rolled back
+- [x] Only one coordinator at a time
+- [x] Recovery does what it can when a database is missing
+- [x] Tests that cut the connection to a server before `prepare`, before the decision and before `commit`
+- [ ] The second phase is tried again at once, not only by the next recovery
 - [ ] Tests that restart a server while a transaction is prepared
-- [ ] Tests that cut the network during `prepare` and during `commit`
-- [ ] Protection against two coordinators at once
 
 ## 2. Released drivers
 
