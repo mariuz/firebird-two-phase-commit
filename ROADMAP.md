@@ -15,7 +15,8 @@ flowchart TB
 - [x] Transfer between two databases with a decision log, in Python and Java
 - [x] Recovery of a crash in one language by the other
 - [x] Tests on Firebird 3, 4, 5 and a snapshot of 6, on every push and weekly
-- [x] Benchmark of five ways to make a transfer
+- [x] Benchmark of eight ways to make a transfer, with several clients, network delay and recovery
+- [x] [Results](https://mariuz.github.io/firebird-two-phase-commit/) of every tag and release, measured by a workflow
 - [x] Documentation of the protocol, the internals and the ID format
 - [x] Two reports about Jaybird's XA recovery, [posted to firebird-java](https://groups.google.com/g/firebird-java/c/hS7iSoL57ok)
 
@@ -42,8 +43,7 @@ flowchart TB
 
 - [ ] An example with a transaction manager for Java, such as Narayana, in place of `Transfer.java`, with a branch
       prepared by Python that it has to leave alone
-- [ ] An asyncio version that prepares and commits all databases in parallel
-- [ ] Benchmark with several clients, and with a delay in the network
+- [ ] An asyncio version that prepares and commits all databases in parallel, as the benchmark does with a thread
 - [ ] The outbox as a second sample, to compare the two
 
 ## 4. More participants

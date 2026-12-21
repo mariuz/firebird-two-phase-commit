@@ -18,7 +18,7 @@ way round.** The tests prove it on every push, with real servers.
 | [How to use it](docs/howto.md) | the code in Python and Java, side by side, and the mistakes to avoid |
 | [Interoperability](docs/interoperability.md) | the ID format byte by byte, and where the drivers differ |
 | [Operations](docs/operations.md) | finding and resolving transactions in limbo by hand |
-| [Benchmark](docs/benchmark.md) | what it costs |
+| [Benchmark](docs/benchmark.md), [results of every release](https://mariuz.github.io/firebird-two-phase-commit/) | what it costs, and what makes it faster |
 | [Roadmap](ROADMAP.md), [to do](TODO.md) | where it is going, and known defects |
 
 > **pyfirebirdsql needs a version with the `tpc_*` methods.** They are proposed in
@@ -124,10 +124,13 @@ python/
   tool.py                  single steps
   walkthrough.py           shows what is sent and stored at each step
   bench.py                 benchmark
+  delay_proxy.py           a slower network, for the benchmark
 java/src/main/java/demo/
   Banks.java  BankXid.java  Transfer.java  Tool.java  Bench.java      the same in Java
 tests/test_interop.py      both drivers against the same databases
-report.py                  turns benchmark results into a table
+benchmark.py               the whole benchmark, for both drivers
+report.py                  turns results of bench.py into a table
+page/                      the page with the results
 docs/
 ROADMAP.md  TODO.md
 ```
@@ -142,9 +145,13 @@ python python/init.py
 python python/bench.py --json results/python.json
 java -cp java/target/demo.jar demo.Bench --json results/java.json
 python report.py results/python.json results/java.json
+
+python benchmark.py results/5.json          # everything: clients, network delay, recovery
 ```
 
-The [workflow](.github/workflows/test.yml) runs the tests on Firebird 3, 4, 5 and a snapshot of 6. To use another
+The [workflow](.github/workflows/test.yml) runs the tests on Firebird 3, 4, 5 and a snapshot of 6. For every tag `v*` and
+every release, [another one](.github/workflows/benchmark.yml) runs the whole benchmark and adds the results to
+[this page](https://mariuz.github.io/firebird-two-phase-commit/). To use another
 version locally: `docker compose down -v`, then `FIREBIRD_VERSION=4 docker compose up -d --wait`.
 
 `BANK_A` and `BANK_B` (`host:port:path`), `FB_USER` and `FB_PASSWORD` point both sides to other databases.

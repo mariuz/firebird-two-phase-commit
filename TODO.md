@@ -19,11 +19,12 @@ None at the moment. If you find one, please open an
 
 ## Benchmark
 
-- [ ] Several clients at the same time
-- [ ] Prepare and commit in parallel
-- [ ] A delay between client and servers
-- [ ] Delete old decisions in batches instead of one by one
-- [ ] The time of a recovery with many transactions in limbo
+- [ ] `transfer.py` and `Transfer.java` prepare and commit in parallel and delete old decisions in batches, as the
+      benchmark does
+- [ ] Recovery in Python reads the list of prepared transactions again for each one, so many of them take long. This is
+      in `tpc_commit(xid)` of [pyfirebirdsql #157](https://github.com/nakagami/pyfirebirdsql/pull/157)
+- [ ] Clients that compete for the same accounts
+- [ ] Larger transactions, in which the two phases weigh less
 
 ## Documentation
 
