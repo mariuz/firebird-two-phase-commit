@@ -1,8 +1,9 @@
-"""Both drivers against the same databases: `python -m unittest discover tests -v`.
+"""All drivers against the same databases: `python -m unittest discover tests -v`.
 
 Needs the servers of compose.yaml and java/target/demo.jar. The tests reset the
-tables of the demo.
+tables of the demo. firebird-driver is left out if it finds no client library.
 """
+import itertools
 import os
 import socket
 import subprocess
@@ -26,15 +27,30 @@ PROGRAMS = {
     ('python', 'transfer'): [sys.executable, str(ROOT / 'python' / 'transfer.py')],
     ('java', 'transfer'): ['java', '-cp', JAR, 'demo.Transfer'],
 }
-LANGUAGES = ('python', 'java')
+# The same Python programs, but with firebird-driver
+PROGRAMS['native', 'tool'] = PROGRAMS['python', 'tool']
+PROGRAMS['native', 'transfer'] = PROGRAMS['python', 'transfer']
+SIDES = ('python', 'native', 'java')
+try:
+    import native
+    print('firebird-driver with fbclient', native.client_version(), file=sys.stderr)
+except Exception as e:
+    SIDES = ('python', 'java')
+    print('firebird-driver is not tested: %s' % e, file=sys.stderr)
+PAIRS = tuple(itertools.permutations(SIDES, 2))
 
 
-def run(language, program, *args, ok=True, env=None):
-    p = subprocess.run(PROGRAMS[language, program] + [str(a) for a in args],
+def environment(side, env=None):
+    driver = 'firebird-driver' if side == 'native' else 'pyfirebirdsql'
+    return dict(os.environ, DRIVER=driver, **(env or {}))
+
+
+def run(side, program, *args, ok=True, env=None):
+    p = subprocess.run(PROGRAMS[side, program] + [str(a) for a in args],
                        capture_output=True, text=True, encoding='utf-8', timeout=60, stdin=subprocess.DEVNULL,
-                       env=dict(os.environ, **(env or {})))
+                       env=environment(side, env))
     if ok and p.returncode != 0:
-        raise AssertionError('%s %s %s failed:\n%s%s' % (language, program, args, p.stdout, p.stderr))
+        raise AssertionError('%s %s %s failed:\n%s%s' % (side, program, args, p.stdout, p.stderr))
     return p
 
 
@@ -49,7 +65,7 @@ def query(bank, sql):
 
 
 def in_limbo(bank):
-    """What the server says, without the recovery of either driver."""
+    """What the server says, without the recovery of any driver."""
     return [bytes(row[0]) for row in query(
         bank, 'select rdb$transaction_description from rdb$transactions where rdb$transaction_state = 1')]
 
@@ -63,8 +79,8 @@ def new_id():
     return str(uuid.uuid4())
 
 
-def listed(language, bank):
-    out = run(language, 'tool', 'recover', bank).stdout
+def listed(side, bank):
+    out = run(side, 'tool', 'recover', bank).stdout
     return [line.split('\t') for line in out.splitlines()]
 
 
@@ -114,12 +130,12 @@ class Proxy:
             s.close()
 
 
-def transfer_with_lost_bank(language, bank, point):
+def transfer_with_lost_bank(side, bank, point):
     """Transfer 10, and lose the connections to one bank at this point."""
     proxy = Proxy(bank)
-    with subprocess.Popen(PROGRAMS[language, 'transfer'] + ['1', '1', '10', '--pause', point],
+    with subprocess.Popen(PROGRAMS[side, 'transfer'] + ['1', '1', '10', '--pause', point],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                          env=dict(os.environ, **proxy.env)) as p:
+                          env=environment(side, proxy.env)) as p:
         paused = p.stdout.readline()
         proxy.cut()
         out, err = p.communicate('\n', timeout=60)
@@ -132,13 +148,13 @@ class InteropTest(unittest.TestCase):
         init.init(accounts=5, balance=1000)
 
     def test_same_bytes(self):
-        """Both drivers store the same description for the same ID."""
+        """All drivers store the same description for the same ID."""
         gtrid = new_id()
-        for i, language in enumerate(LANGUAGES):
-            run(language, 'tool', 'prepare', 'bank_a', gtrid, 'branch', i + 1, 1)
+        for i, side in enumerate(SIDES):
+            run(side, 'tool', 'prepare', 'bank_a', gtrid, 'branch', i + 1, 1)
         descriptions = in_limbo('bank_a')
-        self.assertEqual(len(descriptions), 2)
-        self.assertEqual(descriptions[0], descriptions[1])
+        self.assertEqual(len(descriptions), len(SIDES))
+        self.assertEqual(len(set(descriptions)), 1)
         self.assertEqual(descriptions[0], (
             b'\x01'                                                         # version
             b'\x05' + FORMAT_ID.to_bytes(4, 'big')                          # format ID
@@ -148,7 +164,7 @@ class InteropTest(unittest.TestCase):
     def test_resolve(self):
         """What one driver prepares, the other lists, commits and rolls back."""
         expected = 1000
-        for preparer, resolver in (('python', 'java'), ('java', 'python')):
+        for preparer, resolver in PAIRS:
             for action in ('commit', 'rollback'):
                 with self.subTest(preparer=preparer, resolver=resolver, action=action):
                     gtrid = new_id()
@@ -162,7 +178,7 @@ class InteropTest(unittest.TestCase):
 
     def test_unusual_ids(self):
         """Binary, non-ASCII, longest and empty."""
-        for preparer, resolver in (('python', 'java'), ('java', 'python')):
+        for preparer, resolver in PAIRS:
             unique = uuid.uuid4().bytes         # not valid UTF-8 as a rule
             for gtrid, bqual in (
                     ('hex:00ff80c328' + unique.hex(), 'hex:ff'),
@@ -177,28 +193,31 @@ class InteropTest(unittest.TestCase):
 
     def test_mixed_transaction(self):
         """One global transaction, one branch by each driver."""
-        gtrid = new_id()
-        run('python', 'tool', 'prepare', 'bank_a', gtrid, 'bank_a', 1, -100)
-        run('java', 'tool', 'prepare', 'bank_b', gtrid, 'bank_b', 1, 100)
-        run('java', 'tool', 'commit', 'bank_a', gtrid, 'bank_a')
-        run('python', 'tool', 'commit', 'bank_b', gtrid, 'bank_b')
-        self.assertEqual(balances(), (900, 1100))
+        for first, second in PAIRS:
+            with self.subTest(first=first, second=second):
+                init.init(accounts=5, balance=1000)
+                gtrid = new_id()
+                run(first, 'tool', 'prepare', 'bank_a', gtrid, 'bank_a', 1, -100)
+                run(second, 'tool', 'prepare', 'bank_b', gtrid, 'bank_b', 1, 100)
+                run(second, 'tool', 'commit', 'bank_a', gtrid, 'bank_a')
+                run(first, 'tool', 'commit', 'bank_b', gtrid, 'bank_b')
+                self.assertEqual(balances(), (900, 1100))
 
     def test_transfer(self):
-        for language in LANGUAGES:
-            with self.subTest(language=language):
+        for side in SIDES:
+            with self.subTest(side=side):
                 a, b = balances()
-                run(language, 'transfer', 1, 1, 10)
+                run(side, 'transfer', 1, 1, 10)
                 self.assertEqual(balances(), (a - 10, b + 10))
                 # refused by the check constraint: nothing changes in either database
-                p = run(language, 'transfer', 1, 1, 100000, ok=False)
+                p = run(side, 'transfer', 1, 1, 100000, ok=False)
                 self.assertIn('nothing transferred', p.stderr)
                 self.assertEqual(balances(), (a - 10, b + 10))
                 self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
 
     def test_crash_and_recover(self):
-        """A transfer interrupted in one language is finished in the other."""
-        for crashed, recoverer in (('python', 'java'), ('java', 'python')):
+        """A transfer interrupted with one driver is finished with another."""
+        for crashed, recoverer in PAIRS:
             for point, committed, limbo in (('prepared', False, 2), ('decided', True, 2), ('half', True, 1)):
                 with self.subTest(crashed=crashed, recoverer=recoverer, point=point):
                     init.init(accounts=5, balance=1000)
@@ -212,10 +231,10 @@ class InteropTest(unittest.TestCase):
 
     def test_connection_lost_before_prepare(self):
         """One rollback fails, the other is done, nothing stays behind."""
-        for language in LANGUAGES:
+        for side in SIDES:
             for bank in ('bank_a', 'bank_b'):
-                with self.subTest(language=language, bank=bank):
-                    status, out, err = transfer_with_lost_bank(language, bank, 'working')
+                with self.subTest(side=side, bank=bank):
+                    status, out, err = transfer_with_lost_bank(side, bank, 'working')
                     self.assertEqual(status, 1, err)
                     self.assertIn('nothing transferred', err)
                     self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
@@ -223,39 +242,40 @@ class InteropTest(unittest.TestCase):
 
     def test_connection_lost_before_decision(self):
         """The decision cannot be written: recovery rolls back."""
-        for language in LANGUAGES:
-            with self.subTest(language=language):
-                status, out, err = transfer_with_lost_bank(language, 'bank_a', 'prepared')
+        for side in SIDES:
+            with self.subTest(side=side):
+                status, out, err = transfer_with_lost_bank(side, 'bank_a', 'prepared')
                 self.assertEqual(status, 3, err)
                 self.assertIn('not finished', err)
                 self.assertEqual(len(in_limbo('bank_a') + in_limbo('bank_b')), 2)
-                run(language, 'transfer', '--recover')
+                run(side, 'transfer', '--recover')
                 self.assertEqual(balances(), (1000, 1000))
 
     def test_connection_lost_before_commit(self):
         """The transfer is decided: it is reported as not finished, the other
         database is committed all the same, and recovery ends it."""
-        for language in LANGUAGES:
+        for side in SIDES:
             for bank, other in (('bank_a', 'bank_b'), ('bank_b', 'bank_a')):
-                with self.subTest(language=language, bank=bank):
+                with self.subTest(side=side, bank=bank):
                     init.init(accounts=5, balance=1000)
-                    status, out, err = transfer_with_lost_bank(language, bank, 'decided')
+                    status, out, err = transfer_with_lost_bank(side, bank, 'decided')
                     self.assertEqual(status, 3, err)
                     self.assertIn('not committed everywhere: ' + bank, err)
                     self.assertNotIn('nothing transferred', err)
                     self.assertEqual((len(in_limbo(bank)), len(in_limbo(other))), (1, 0))
-                    run(language, 'transfer', '--recover')
+                    run(side, 'transfer', '--recover')
                     self.assertEqual(balances(), (990, 1010))
                     self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 
     def test_one_coordinator(self):
         """Recovery keeps away from a transfer that is under way."""
-        for first in LANGUAGES:
-            for second in LANGUAGES:
+        for first in SIDES:
+            for second in SIDES:
                 with self.subTest(first=first, second=second):
                     init.init(accounts=5, balance=1000)
                     with subprocess.Popen(PROGRAMS[first, 'transfer'] + ['1', '1', '10', '--pause', 'prepared'],
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                          env=environment(first)) as p:
                         self.assertEqual(p.stdout.readline().strip(), 'paused: prepared')
                         q = run(second, 'transfer', '--recover', ok=False)
                         limbo = len(in_limbo('bank_a') + in_limbo('bank_b'))
@@ -270,18 +290,18 @@ class InteropTest(unittest.TestCase):
     def test_recovery_without_one_database(self):
         """What can be resolved is, and the decision is kept for the rest."""
         away = {'BANK_B': 'localhost:1:/nowhere.fdb'}
-        for language in LANGUAGES:
-            with self.subTest(language=language):
+        for side in SIDES:
+            with self.subTest(side=side):
                 init.init(accounts=5, balance=1000)
-                run(language, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)
-                p = run(language, 'transfer', '--recover', ok=False, env=away)
+                run(side, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)
+                p = run(side, 'transfer', '--recover', ok=False, env=away)
                 self.assertEqual(p.returncode, 1)
                 self.assertIn('recovery not complete, bank_b', p.stderr)
                 self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (0, 1))
                 self.assertEqual(len(query('bank_a', 'select gtrid from tpc_decisions')), 1)
-                p = run(language, 'transfer', 1, 1, 10, ok=False, env=away)
+                p = run(side, 'transfer', 1, 1, 10, ok=False, env=away)
                 self.assertIn('nothing transferred', p.stderr)
-                run(language, 'transfer', '--recover')
+                run(side, 'transfer', '--recover')
                 self.assertEqual(balances(), (990, 1010))
                 self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 

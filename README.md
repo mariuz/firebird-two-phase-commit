@@ -25,6 +25,10 @@ way round.** The tests prove it on every push, with real servers.
 > [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157) and not in a release yet;
 > `python/requirements.txt` installs that branch. Jaybird is the released version 6.0.7.
 
+The Python programs also run with [firebird-driver](https://github.com/FirebirdSQL/python3-driver), the official driver, which
+uses Firebird's own client library: set `DRIVER=firebird-driver`. It is the third side in the tests and in the benchmark.
+[How that works](docs/howto.md#with-firebird-driver).
+
 ## Quick start
 
 You need Docker, Python 3.10 or later, and Java 17 or later with Maven.
@@ -120,6 +124,7 @@ compose.yaml               two Firebird servers
 python/
   banks.py                 connections, FORMAT_ID
   init.py                  creates or resets the tables
+  native.py                firebird-driver with the same methods
   transfer.py              the coordinator: transfer, decision log, recovery
   tool.py                  single steps
   walkthrough.py           shows what is sent and stored at each step
@@ -127,8 +132,8 @@ python/
   delay_proxy.py           a slower network, for the benchmark
 java/src/main/java/demo/
   Banks.java  BankXid.java  Transfer.java  Tool.java  Bench.java      the same in Java
-tests/test_interop.py      both drivers against the same databases
-benchmark.py               the whole benchmark, for both drivers
+tests/test_interop.py      all drivers against the same databases
+benchmark.py               the whole benchmark, for all drivers
 report.py                  turns results of bench.py into a table
 page/                      the page with the results
 docs/

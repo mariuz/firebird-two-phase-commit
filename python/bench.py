@@ -1,4 +1,5 @@
-"""What two-phase commit costs, with pyfirebirdsql. Bench.java does the same with Jaybird.
+"""What two-phase commit costs, with pyfirebirdsql or, if DRIVER=firebird-driver is
+in the environment, with that. Bench.java does the same with Jaybird.
 
     python bench.py [--scenarios a,b] [--clients 1] [--seconds 3] [--rounds 3] [--json file]
     python bench.py --recovery <number of transfers> [--json file]
@@ -23,18 +24,23 @@ import contextlib
 import io
 import json
 import multiprocessing
+import os
 import platform
 import random
 import statistics
 import time
 import uuid
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from importlib.metadata import version
 
 import firebirdsql
 from firebirdsql.fbcore import Cursor, Transaction
 
 import transfer
-from banks import FORMAT_ID, connect
+from banks import DATABASES, DRIVER, FORMAT_ID, NATIVE, connect
+
+if NATIVE:
+    from native import client_version
 
 SCENARIOS = ('one_db', 'one_db_tpc', 'two_db', 'two_db_tpc', 'two_db_tpc_log',
              'two_db_tpc_log_parallel', 'two_db_tpc_log_batch', 'two_db_tpc_log_both')
@@ -64,6 +70,11 @@ class Bench:
         self.log_delete_all = self.log_cur3.prep('delete from tpc_decisions where gtrid starting with ?')
         self.log.commit()
         self.helper = ThreadPoolExecutor(1)
+
+    def close(self):
+        self.helper.shutdown()
+        for con in (self.a, self.b, self.log):
+            con.close()
 
     def each(self, cons, action, parallel):
         """Do something with every connection, one after the other or at the same time."""
@@ -152,6 +163,7 @@ def client(accounts, scenarios, seconds, rounds):
             for scenario in scenarios:
                 barrier.wait(120)
                 runs[scenario].append(bench.run(scenario, seconds))
+        bench.close()
         return runs
     except Exception:
         barrier.abort()                                 # do not let the others wait
@@ -212,25 +224,39 @@ def bench_transfers(args):
     return result
 
 
-def bench_recovery(count):
-    before = total()
+def new_transaction(con):
+    """There can be many of them on one connection, in both drivers."""
+    if NATIVE:
+        transaction = con.transaction()
+        return transaction, transaction.cursor
+    transaction = Transaction(con)
+    return transaction, lambda: Cursor(transaction)
+
+
+def leave_in_limbo(count):
     cons = {bank: connect(bank) for bank in ('bank_a', 'bank_b')}
     log = transfer.DecisionLog()
     for i in range(count):
         gtrid = str(uuid.uuid4())
         for bank, amount in (('bank_a', -1), ('bank_b', 1)):
-            # The driver's Transaction class can have many of them on one connection
-            transaction = Transaction(cons[bank])
+            transaction, cursor = new_transaction(cons[bank])
             transaction.tpc_begin((FORMAT_ID, gtrid, bank))
-            cur = Cursor(transaction)
+            cur = cursor()
             cur.execute(UPDATE, (amount, i + 1))
             cur.close()
             transaction.tpc_prepare()
         if i % 2 == 0:
             log.commit_decided(gtrid)
-    for con in cons.values():
-        con.sock.close()                # as in a crash
-    log.close()
+    os._exit(0)                         # a crash: nothing is closed
+
+
+def bench_recovery(count):
+    before = total()
+    process = multiprocessing.get_context('spawn').Process(target=leave_in_limbo, args=(count,))
+    process.start()
+    process.join()
+    if process.exitcode:
+        raise SystemExit('could not prepare the transactions')
     time.sleep(1)                       # let the server notice
 
     with contextlib.redirect_stdout(io.StringIO()):
@@ -241,7 +267,7 @@ def bench_recovery(count):
     for con in banks.values():
         con.close()
     log.close()
-    left = sum(query(bank, 'select count(*) from rdb$transactions where rdb$transaction_state = 1') for bank in cons)
+    left = sum(query(bank, 'select count(*) from rdb$transactions where rdb$transaction_state = 1') for bank in DATABASES)
     if problems or left or total() != before:
         raise SystemExit('recovery failed: %s, %d left in limbo' % (problems, left))
     print('recovery of %d transfers: %.3f s, %.2f ms each' % (count, seconds, seconds * 1000 / count))
@@ -259,8 +285,8 @@ def main():
     parser.add_argument('--json')
     args = parser.parse_args()
     result = {
-        'driver': 'pyfirebirdsql', 'version': firebirdsql.__version__,
-        'runtime': 'Python ' + platform.python_version(),
+        'driver': DRIVER, 'version': version('firebird-driver') if NATIVE else firebirdsql.__version__,
+        'runtime': 'Python ' + platform.python_version() + (' and fbclient ' + client_version() if NATIVE else ''),
         'server': query('bank_a', "select rdb$get_context('SYSTEM', 'ENGINE_VERSION') from rdb$database"),
     }
     result.update(bench_recovery(args.recovery) if args.recovery else bench_transfers(args))

@@ -39,6 +39,45 @@ con.tpc_commit()
 
 `firebirdsql.aio` has the same methods as coroutines (`await con.tpc_begin(...)`), except `xid()`.
 
+### With firebird-driver
+
+[firebird-driver](https://github.com/FirebirdSQL/python3-driver) is the official driver for Python. It uses Firebird's own
+client library, `fbclient`, which has to be installed. It has no `tpc_*` methods, but two ways to do two-phase commit.
+
+**`DistributedTransactionManager`**, its public interface, runs one transaction over several connections:
+
+```python
+from firebird.driver import DistributedTransactionManager, connect
+
+with DistributedTransactionManager([con_a, con_b]) as manager:
+    manager.begin()
+    manager.cursor(con_a).execute('update accounts set balance = balance - 50 where id = 1')
+    manager.cursor(con_b).execute('update accounts set balance = balance + 50 where id = 2')
+    manager.commit()            # prepares both, then commits both
+```
+
+That is short, and enough if a person resolves what a crash leaves behind. But `prepare()` takes no ID: `fbclient` stores the
+names of the computer and of the databases instead. A program cannot tell which transfer such a transaction belongs to, there
+is no decision log, and the other two drivers do not list it.
+
+**The calls below it** accept an ID. [native.py](../python/native.py) uses them to give firebird-driver the `tpc_*` methods, with
+IDs in the same format as the others:
+
+| | |
+|---|---|
+| `con.main_transaction._tra.prepare(message)` | prepare, and store the message |
+| `con._att.reconnect_transaction(number)` | take over a transaction in limbo; the number as 8 bytes, least significant first |
+
+So all programs of this sample run with it:
+
+```bash
+DRIVER=firebird-driver python python/transfer.py 1 2 50
+```
+
+`FBCLIENT` is the path of the library, if it is not found by itself. That of Firebird 5 works with all servers from 3 to 6. The leading underscores say that `_tra` and `_att` are not
+part of the public interface: a new version may change them, so `requirements.txt` names an exact one. One more thing to
+know: the driver ends every open transaction when it closes a connection, also a prepared one. `native.py` hides it first.
+
 ### Java
 
 ```java

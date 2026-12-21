@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -33,15 +33,27 @@ jobs:
       - run: pip install -r python/requirements.txt
       - run: mvn -q -B -f java/pom.xml package
       - run: docker compose up -d --wait
-      - name: Both drivers against the same databases
+      # firebird-driver needs fbclient. The same one for all servers: that of Firebird 5
+      - name: Client library
+        run: |
+          id=$(docker create firebirdsql/firebird:5)
+          sudo docker cp "$id:/opt/firebird" /opt/firebird
+          docker rm "$id"
+          sudo chmod -R a+rX /opt/firebird
+          sudo apt-get install -y -q libtommath1
+          echo "FBCLIENT=/opt/firebird/lib/libfbclient.so.2" >> "$GITHUB_ENV"
+      - run: python -c "import native; print('fbclient', native.client_version())"
+        working-directory: python
+      - name: All drivers against the same databases
         run: python -m unittest discover tests -v
       - name: Benchmark
         run: |
           mkdir -p results
           python python/init.py
           python python/bench.py --json results/python.json
+          DRIVER=firebird-driver python python/bench.py --json results/native.json
           java -cp java/target/demo.jar demo.Bench --json results/java.json
-          python report.py results/python.json results/java.json | tee results/report.md >> "$GITHUB_STEP_SUMMARY"
+          python report.py results/python.json results/native.json results/java.json | tee results/report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: benchmark-firebird-${{ matrix.firebird }}

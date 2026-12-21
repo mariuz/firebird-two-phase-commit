@@ -1,9 +1,10 @@
 # Interoperability
 
-pyfirebirdsql and Jaybird can list, commit and roll back what the other one prepared. This page says how, and
+pyfirebirdsql, Jaybird and firebird-driver can list, commit and roll back what another one prepared. This page says how, and
 where they differ. Everything here was seen with Jaybird 6.0.7 and pyfirebirdsql with
 [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157); the tests named below repeat it on every
-push.
+push. firebird-driver 2.1.2 takes part through [native.py](../python/native.py), which borrows the format and the
+comparison of IDs from pyfirebirdsql, so what is said about that driver below holds for both.
 
 ## Where the ID is stored
 
@@ -16,7 +17,7 @@ one can attach a description, up to the program, and the server keeps it in a sy
 | `RDB$TRANSACTION_STATE` | 1 in limbo, 2 committed, 3 rolled back |
 | `RDB$TRANSACTION_DESCRIPTION` | a BLOB with whatever the program sent |
 
-Both drivers put the ID there, in the same format. To resolve a transaction they look up its number and ask the
+All of them put the ID there, in the same format. To resolve a transaction they look up its number and ask the
 server to reconnect to it.
 
 ## The format
@@ -106,5 +107,5 @@ neither matters.
 ## Is it safe to rely on?
 
 The format is an implementation detail of Jaybird, not a published standard, and a future version could change it.
-It carries a version byte, and these tests would notice. Both drivers have to be tested together again before
-upgrading either.
+It carries a version byte, and these tests would notice. The drivers have to be tested together again before
+upgrading one of them.

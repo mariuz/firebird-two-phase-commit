@@ -14,6 +14,7 @@ flowchart TB
 
 - [x] Transfer between two databases with a decision log, in Python and Java
 - [x] Recovery of a crash in one language by the other
+- [x] firebird-driver, the official driver for Python, as a third side
 - [x] Tests on Firebird 3, 4, 5 and a snapshot of 6, on every push and weekly
 - [x] Benchmark of eight ways to make a transfer, with several clients, network delay and recovery
 - [x] [Results](https://mariuz.github.io/firebird-two-phase-commit/) of every tag and release, measured by a workflow

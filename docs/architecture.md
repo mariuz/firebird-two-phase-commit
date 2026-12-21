@@ -29,6 +29,9 @@ flowchart LR
 The two coordinators are the same program in two languages. They share the databases, the format ID, the format of the
 transaction ID and the decision log. That is all it takes for one to finish the work of the other.
 
+`transfer.py` runs with either of two drivers, chosen by `DRIVER` in the environment: pyfirebirdsql, or firebird-driver through
+[native.py](../python/native.py), which gives it the same methods. Only `banks.py` knows the difference.
+
 Two servers, not two databases on one server, because that is the case two-phase commit is for: each can fail on its own.
 
 ## The tables
@@ -155,20 +158,21 @@ many at once would take the lock once, recover once, and then run its transfers 
 ## The tests
 
 [test_interop.py](../tests/test_interop.py) starts the programs as a user would, as separate processes, and looks at the
-databases afterwards with SQL, not with the recovery of either driver.
+databases afterwards with SQL, not with the recovery of a driver. There are three sides:
+Python with pyfirebirdsql, Python with firebird-driver, and Java. Where one acts after another, every pair is tested in both orders.
 
 | Test | Shows |
 |---|---|
-| `test_same_bytes` | both drivers store the same bytes for the same ID |
+| `test_same_bytes` | all drivers store the same bytes for the same ID |
 | `test_resolve` | each lists, commits and rolls back what the other prepared |
 | `test_unusual_ids` | the same with binary, non-ASCII, 64-byte and empty IDs |
-| `test_mixed_transaction` | one global transaction, one branch by each driver |
+| `test_mixed_transaction` | one global transaction, its two branches by different drivers |
 | `test_transfer` | a transfer changes both databases, a refused one neither |
-| `test_crash_and_recover` | a crash at three points in one language, recovery in the other |
+| `test_crash_and_recover` | a crash at three points with one driver, recovery with another |
 | `test_connection_lost_before_prepare` | nothing is transferred, and nothing stays in limbo |
 | `test_connection_lost_before_decision` | the outcome is unknown, and recovery rolls back |
 | `test_connection_lost_before_commit` | the other database is committed, and recovery ends the transfer |
-| `test_one_coordinator` | recovery refuses to run during a transfer, in all combinations of the languages |
+| `test_one_coordinator` | recovery refuses to run during a transfer, in all combinations |
 | `test_recovery_without_one_database` | what can be resolved is, and the decision is kept for the rest |
 | `test_resolved_are_kept` | the rows that recovery leaves behind, and what Jaybird makes of them |
 

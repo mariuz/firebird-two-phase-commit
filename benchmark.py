@@ -1,11 +1,12 @@
-"""The whole benchmark, for both drivers: `python benchmark.py results/5.json [--quick]`.
+"""The whole benchmark, for all drivers: `python benchmark.py results/5.json [--quick]`.
 
     transfers   eight ways to make a transfer, one client
     clients     several clients at the same time
     delay       a slower network between the client and the servers
     recovery    many transactions left in limbo
 
-Needs the servers of compose.yaml and java/target/demo.jar. It creates databases
+Needs the servers of compose.yaml, java/target/demo.jar, and a client library for
+firebird-driver (see python/native.py); --drivers chooses which to measure. It creates databases
 of its own next to bank_a and bank_b, with "_bench" in their names, and drops
 them at the end.
 """
@@ -26,6 +27,7 @@ from banks import DATABASES, PASSWORD, USER             # noqa: E402
 
 DRIVERS = {
     'pyfirebirdsql': [sys.executable, str(ROOT / 'python' / 'bench.py')],
+    'firebird-driver': [sys.executable, str(ROOT / 'python' / 'bench.py')],
     'Jaybird': ['java', '-cp', str(ROOT / 'java' / 'target' / 'demo.jar'), 'demo.Bench'],
 }
 CLIENT_SCENARIOS = 'two_db,two_db_tpc_log,two_db_tpc_log_both'
@@ -73,7 +75,7 @@ def bench(driver, addresses, *args):
     with tempfile.TemporaryDirectory() as directory:
         output = os.path.join(directory, 'result.json')
         subprocess.run(DRIVERS[driver] + [str(a) for a in args] + ['--json', output], check=True,
-                       env=environment(addresses))
+                       env=dict(environment(addresses), **({} if driver == 'Jaybird' else {'DRIVER': driver})))
         with open(output, encoding='utf-8') as f:
             return json.load(f)
 
@@ -96,13 +98,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output')
     parser.add_argument('--quick', action='store_true', help='only to see whether it works')
+    parser.add_argument('--drivers', default=','.join(DRIVERS), help='separated by commas')
     args = parser.parse_args()
+    chosen = args.drivers.split(',')
+    if set(chosen) - set(DRIVERS):
+        parser.error('the drivers are ' + ', '.join(DRIVERS))
     plan = QUICK if args.quick else FULL
     timing = {name: ('--seconds', plan[name][0], '--rounds', plan[name][1]) for name in ('transfers', 'variants')}
     databases = bench_databases()
     drivers = []
     try:
-        for driver in DRIVERS:
+        for driver in chosen:
             print('== %s: transfers' % driver, flush=True)
             recreate(databases)
             result = bench(driver, databases, *timing['transfers'])

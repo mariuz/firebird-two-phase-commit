@@ -20,15 +20,7 @@ import os
 import sys
 import uuid
 
-import firebirdsql
-from firebirdsql.consts import (
-    isc_tpb_lock_timeout, isc_tpb_read_committed, isc_tpb_rec_version, isc_tpb_version3, isc_tpb_wait, isc_tpb_write)
-from firebirdsql.fbcore import Cursor, Transaction
-
-from banks import DATABASES, FORMAT_ID, add_to_balance, balance, connect
-
-# What the driver raises when the server refuses something, or is gone
-ERRORS = (firebirdsql.Error, OSError)
+from banks import DATABASES, ERRORS, FORMAT_ID, add_to_balance, balance, connect, cursor_with_lock_timeout
 
 
 class Unfinished(Exception):
@@ -58,14 +50,9 @@ class CoordinatorLock:
 
     def __init__(self):
         self.con = connect('bank_a')
-        transaction = Transaction(self.con)
-        # The driver has no lock timeout among its isolation levels
-        tpb = bytes([isc_tpb_version3, isc_tpb_write, isc_tpb_read_committed, isc_tpb_rec_version,
-                     isc_tpb_wait, isc_tpb_lock_timeout, 4]) + self.TIMEOUT.to_bytes(4, 'little')
-        transaction.transaction_parameter_block = [tpb] * len(transaction.transaction_parameter_block)
-        transaction.begin()
         try:
-            Cursor(transaction).execute('update tpc_coordinator set started_at = current_timestamp')
+            self.cur = cursor_with_lock_timeout(self.con, self.TIMEOUT)
+            self.cur.execute('update tpc_coordinator set started_at = current_timestamp')
         except ERRORS:
             self.close()
             raise

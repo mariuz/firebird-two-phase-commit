@@ -22,7 +22,7 @@ concurrency:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +42,17 @@ jobs:
       - run: pip install -r python/requirements.txt
       - run: mvn -q -B -f java/pom.xml package
       - run: docker compose up -d --wait
+      # firebird-driver needs fbclient. The same one for all servers: that of Firebird 5
+      - name: Client library
+        run: |
+          id=$(docker create firebirdsql/firebird:5)
+          sudo docker cp "$id:/opt/firebird" /opt/firebird
+          docker rm "$id"
+          sudo chmod -R a+rX /opt/firebird
+          sudo apt-get install -y -q libtommath1
+          echo "FBCLIENT=/opt/firebird/lib/libfbclient.so.2" >> "$GITHUB_ENV"
+      - run: python -c "import native; print('fbclient', native.client_version())"
+        working-directory: python
       - run: python benchmark.py results/${{ matrix.firebird }}.json
       - uses: actions/upload-artifact@v4
         with:
