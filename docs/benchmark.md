@@ -1,29 +1,30 @@
 # Benchmark
 
-What does the guarantee cost, and what makes it cheaper? `bench.py` and `Bench.java` do the same work with prepared
-statements; each run checks at the end that no money appeared or disappeared.
+What does the guarantee cost, and what makes it cheaper? `bench.py`, with either of two drivers, and
+`Bench.java` do the same work with prepared statements; each run checks at the end that no money appeared or disappeared.
 
 **[The results of every release](https://mariuz.github.io/firebird-two-phase-commit/)**, for Firebird 3, 4, 5 and a
 snapshot of 6, with charts. The tables below are an example.
 
 ## Results
 
-From a [run of the workflow](https://github.com/mariuz/firebird-two-phase-commit/actions/runs/50800459359) on 21 December 2026, on a machine of GitHub Actions with both servers and the
-client on it. Firebird 5.0.4; pyfirebirdsql 1.5.1 with pull request #157 on Python 3.12.16, Jaybird 6.0.7 on
+From a [run of the workflow](https://github.com/mariuz/firebird-two-phase-commit/actions/runs/50806273136) on 21 December 2026, on a machine of GitHub Actions with both servers and the
+client on it. Firebird 5.0.4; pyfirebirdsql 1.5.1 with pull request #157 on Python 3.12.16,
+firebird-driver 2.1.2 with fbclient 5.0, Jaybird 6.0.7 on
 Java 21.0.13.1.
 
 ### Eight ways to make a transfer
 
-| Transfers per second (median ms) | pyfirebirdsql | Jaybird |
-|---|---:|---:|
-| One database, ordinary commit | **1366** (0.69) | **1502** (0.67) |
-| One database, two-phase commit | **777** (1.24) | **865** (1.17) |
-| Two databases, two ordinary commits (**not atomic**) | **821** (1.17) | **935** (1.06) |
-| Two databases, two-phase commit | **416** (2.36) | **474** (2.11) |
-| ... and decision log, as in `transfer.py` | **285** (3.45) | **323** (3.09) |
-| ... prepare and commit in parallel | **336** (2.90) | **401** (2.47) |
-| ... old decisions deleted in batches of 100 | **334** (2.93) | **379** (2.61) |
-| ... both | **409** (2.37) | **492** (2.00) |
+| Transfers per second (median ms) | pyfirebirdsql | firebird-driver | Jaybird |
+|---|---:|---:|---:|
+| One database, ordinary commit | **1338** (0.71) | **1268** (0.76) | **1430** (0.70) |
+| One database, two-phase commit | **764** (1.25) | **747** (1.30) | **822** (1.22) |
+| Two databases, two ordinary commits (**not atomic**) | **815** (1.18) | **827** (1.18) | **900** (1.10) |
+| Two databases, two-phase commit | **412** (2.38) | **418** (2.36) | **459** (2.17) |
+| ... and decision log, as in `transfer.py` | **283** (3.48) | **291** (3.41) | **311** (3.19) |
+| ... prepare and commit in parallel | **336** (2.92) | **342** (2.89) | **392** (2.55) |
+| ... old decisions deleted in batches of 100 | **330** (2.97) | **339** (2.91) | **367** (2.70) |
+| ... both | **406** (2.39) | **406** (2.39) | **481** (2.05) |
 
 * **Two-phase commit took twice as long as two ordinary commits.** But the ordinary commits do not do the same thing:
   they can lose money in a crash.
@@ -34,17 +35,19 @@ Java 21.0.13.1.
   guarantee: a decision that is deleted late only means that recovery finds nothing to do for it.
 * **One database is much cheaper than two.** If the data can live together, an ordinary transaction gives the same
   guarantee in a fifth of the time.
+* **The driver hardly matters here.** pyfirebirdsql, written in Python alone, and firebird-driver, with Firebird's own client
+  library, were within about 5% of each other, and Jaybird 10 to 20% faster. The time goes to the servers.
 
 ### Several clients at the same time
 
-Transfers per second of all clients together, pyfirebirdsql / Jaybird:
+Transfers per second of all clients together, pyfirebirdsql / firebird-driver / Jaybird:
 
 | Clients | Two ordinary commits | With log | Parallel and batches |
 |---:|---:|---:|---:|
-| 1 | 826 / 922 | 286 / 320 | 412 / 484 |
-| 2 | 1488 / 1791 | 535 / 637 | 767 / 971 |
-| 4 | 2481 / 3558 | 922 / 1243 | 1179 / 1732 |
-| 8 | 2895 / 4620 | 1122 / 1667 | 1338 / 1865 |
+| 1 | 814 / 803 / 875 | 282 / 285 / 303 | 407 / 410 / 465 |
+| 2 | 1488 / 1421 / 1766 | 534 / 531 / 613 | 764 / 766 / 942 |
+| 4 | 2493 / 2402 / 3532 | 922 / 940 / 1250 | 1174 / 1212 / 1730 |
+| 8 | 2864 / 2974 / 4602 | 1124 / 1202 / 1650 | 1337 / 1452 / 1872 |
 
 Two-phase commit scales like ordinary commits here: up to four clients, more clients make more transfers. With eight, the
 four processors are busy, and the gain of the parallel version shrinks. Python uses one process for each client, Java one
@@ -52,37 +55,38 @@ thread.
 
 ### A slower network
 
-Median milliseconds of a transfer, pyfirebirdsql / Jaybird, with a proxy that delays all data:
+Median milliseconds of a transfer, pyfirebirdsql / firebird-driver / Jaybird, with a proxy that delays all data:
 
 | Added to each round trip | Two ordinary commits | With log | Parallel | Parallel and batches |
 |---:|---:|---:|---:|---:|
-| 0 ms | 1.5 / 1.6 | 4.3 / 4.2 | 3.6 / 3.5 | 2.9 / 2.8 |
-| 2 ms | 14.7 / 19.2 | 35.0 / 44.0 | 29.7 / 38.6 | 22.4 / 29.2 |
-| 5 ms | 34.7 / 46.3 | 81.6 / 104.1 | 69.7 / 91.7 | 52.3 / 68.8 |
-| 10 ms | 65.5 / 87.3 | 154.2 / 196.8 | 131.6 / 174.6 | 98.6 / 131.1 |
+| 0 ms | 1.6 / 1.6 / 1.6 | 4.4 / 4.3 / 4.4 | 3.8 / 3.7 / 3.6 | 3.0 / 2.9 / 2.8 |
+| 2 ms | 14.8 / 14.9 / 19.5 | 34.8 / 35.5 / 44.3 | 30.4 / 30.6 / 38.9 | 22.9 / 23.0 / 29.5 |
+| 5 ms | 35.3 / 35.8 / 47.5 | 83.1 / 83.0 / 106.3 | 71.3 / 70.9 / 93.6 | 53.3 / 53.4 / 70.6 |
+| 10 ms | 66.6 / 66.2 / 89.0 | 155.4 / 155.5 / 201.3 | 133.0 / 132.2 / 177.9 | 99.5 / 99.7 / 133.4 |
 
-* **Between machines, round trips are all that counts.** At 10 ms, two ordinary commits need about 65 ms in Python: six
+* **Between machines, round trips are all that counts.** At 10 ms, two ordinary commits need about 66 ms in Python: six
   round trips and a half. With the log it is 15 round trips.
 * Parallel phases and batches together save more than a third.
-* Jaybird needed about a third more time than pyfirebirdsql, which means more round trips for the same transfer. Without a
+* Jaybird needed about a third more time than the two Python drivers, which means more round trips for the same transfer. Without a
   delay it was a little faster.
 
 ### Recovery with many transactions in limbo
 
 A crash leaves transfers prepared in both databases, half of them with a decision. The time of `recover()`:
 
-| Transfers left in limbo | pyfirebirdsql | Jaybird |
-|---:|---:|---:|
-| 10 | 0.07 s (7.5 ms each) | 0.24 s (23.5 ms each) |
-| 50 | 0.55 s (10.9 ms each) | 0.86 s (17.3 ms each) |
-| 100 | 1.78 s (17.8 ms each) | 1.59 s (15.9 ms each) |
-| 200 | 6.43 s (32.1 ms each) | 3.07 s (15.3 ms each) |
-| 400 | 24.46 s (61.2 ms each) | 5.91 s (14.8 ms each) |
+| Transfers left in limbo | pyfirebirdsql | firebird-driver | Jaybird |
+|---:|---:|---:|---:|
+| 10 | 0.08 s (7.7 ms each) | 0.04 s (4.1 ms each) | 0.26 s (25.8 ms each) |
+| 50 | 0.55 s (11.0 ms each) | 0.08 s (1.6 ms each) | 0.92 s (18.3 ms each) |
+| 100 | 1.82 s (18.2 ms each) | 0.13 s (1.3 ms each) | 1.68 s (16.8 ms each) |
+| 200 | 6.65 s (33.2 ms each) | 0.21 s (1.0 ms each) | 3.14 s (15.7 ms each) |
+| 400 | 25.11 s (62.8 ms each) | 0.41 s (1.0 ms each) | 6.01 s (15.0 ms each) |
 
-In Java each transfer costs about the same, however many there are. **In Python, twice as many take almost four times as
-long**: `tpc_commit(xid)` and `tpc_rollback(xid)` of pyfirebirdsql read the list of all prepared transactions again each time.
-That does not matter for the few that a crash normally leaves; with thousands, use Jaybird or `gfix`
-([operations](operations.md)).
+With Jaybird each transfer costs about the same, however many there are, and with firebird-driver very little. **With
+pyfirebirdsql, twice as many take almost four times as long**: its `tpc_commit(xid)` and `tpc_rollback(xid)` read the list of all
+prepared transactions again each time. [native.py](../python/native.py) uses the number that `tpc_recover()` has already found,
+and that makes the difference, not the client library. It does not matter for the few that a crash normally leaves; with
+hundreds, recover with `DRIVER=firebird-driver` or with the Java program.
 
 ## How to read it
 
@@ -90,17 +94,19 @@ That does not matter for the few that a crash normally leaves; with thousands, u
   transactions, with more work in them, the two phases weigh less.
 * The clients share the machine with the servers, and never compete for the same accounts.
 * The workflow measures every Firebird version and every release on a machine of its own, and those differ, sometimes by a
-  factor of two or more. In this run, the machine of Firebird 3 was slow and unsteady. Compare the numbers within one
+  factor of two or more. Compare the numbers within one
   selection, not one selection with another.
-* The two drivers are measured one after the other on the same machine.
+* The drivers are measured one after the other on the same machine.
 
 ## Run it yourself
 
-Everything, about ten minutes, or two with `--quick`, which only shows that it works:
+Everything, about a quarter of an hour, or two minutes with `--quick`, which only shows that it works:
 
 ```bash
 python benchmark.py results/5.json
 ```
+
+Without a client library for firebird-driver, add `--drivers pyfirebirdsql,Jaybird`.
 
 It works in databases of its own, `bank_a_bench` and `bank_b_bench`, and drops them at the end. To look at the result as a page:
 
