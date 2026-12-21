@@ -1,51 +1,93 @@
 """What two-phase commit costs, with pyfirebirdsql. Bench.java does the same with Jaybird.
 
-    python bench.py [--seconds 3] [--rounds 3] [--json file]
+    python bench.py [--scenarios a,b] [--clients 1] [--seconds 3] [--rounds 3] [--json file]
+    python bench.py --recovery <number of transfers> [--json file]
 
-One client moves money between random accounts, in a loop, in five ways:
+Each client moves money between accounts of its own, in a loop, in these ways:
 
-    one_db          both accounts in one database, ordinary commit
-    one_db_tpc      the same with two-phase commit
-    two_db          one account in each database, two ordinary commits: NOT atomic
-    two_db_tpc      the same with two-phase commit
-    two_db_tpc_log  and with the decision log: what transfer.py does
+    one_db                   both accounts in one database, ordinary commit
+    one_db_tpc               the same with two-phase commit
+    two_db                   one account in each database, two ordinary commits: NOT atomic
+    two_db_tpc               the same with two-phase commit
+    two_db_tpc_log           and with the decision log: what transfer.py does
+    two_db_tpc_log_parallel  prepare and commit both databases at the same time
+    two_db_tpc_log_batch     delete the old decisions 100 at a time
+    two_db_tpc_log_both      in parallel and in batches
+
+--recovery leaves transactions in limbo in both databases, every other one of
+them decided, and measures how long recover() of transfer.py takes. It needs as
+many accounts as transfers. ../benchmark.py runs all of this for both drivers.
 """
 import argparse
+import contextlib
+import io
 import json
+import multiprocessing
 import platform
 import random
 import statistics
 import time
+import uuid
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import firebirdsql
+from firebirdsql.fbcore import Cursor, Transaction
 
+import transfer
 from banks import FORMAT_ID, connect
 
-SCENARIOS = ('one_db', 'one_db_tpc', 'two_db', 'two_db_tpc', 'two_db_tpc_log')
+SCENARIOS = ('one_db', 'one_db_tpc', 'two_db', 'two_db_tpc', 'two_db_tpc_log',
+             'two_db_tpc_log_parallel', 'two_db_tpc_log_batch', 'two_db_tpc_log_both')
+PARTS = ('work', 'prepare', 'log', 'commit')
 UPDATE = 'update accounts set balance = balance + ? where id = ?'
+BATCH = 100
 
 
 class Bench:
+    """One client."""
     def __init__(self, accounts):
         self.accounts = accounts
         self.a, self.b, self.log = connect('bank_a'), connect('bank_b'), connect('bank_a')
         self.counter = 0
-        self.run_id = '%x' % random.getrandbits(48)
+        self.decisions = 0                      # not deleted yet
+        self.run_id = uuid.uuid4().hex
         self.cur, self.update = {}, {}
         for con in (self.a, self.b):
             self.cur[con] = con.cursor()
             self.update[con] = self.cur[con].prep(UPDATE)
             con.commit()
-        self.log_cur, self.log_cur2 = self.log.cursor(), self.log.cursor()
+        self.log_cur, self.log_cur2, self.log_cur3 = (self.log.cursor() for _ in range(3))
         self.log_insert = self.log_cur.prep('insert into tpc_decisions (gtrid) values (?)')
         self.log_delete = self.log_cur2.prep('delete from tpc_decisions where gtrid = ?')
+        # All decisions of this client. Its earlier transfers are complete, so
+        # none of them is needed any more.
+        self.log_delete_all = self.log_cur3.prep('delete from tpc_decisions where gtrid starting with ?')
         self.log.commit()
+        self.helper = ThreadPoolExecutor(1)
+
+    def each(self, cons, action, parallel):
+        """Do something with every connection, one after the other or at the same time."""
+        if not parallel:
+            for con in cons:
+                action(con)
+            return
+        other = self.helper.submit(action, cons[1])
+        try:
+            action(cons[0])
+        finally:
+            other.result()
+
+    def delete_decisions(self):
+        if self.decisions:
+            self.log_cur3.execute(self.log_delete_all, (self.run_id,))
+            self.log.commit()
+            self.decisions = 0
 
     def transfer(self, scenario):
-        """One transfer; returns the time each part of it took, in seconds."""
+        """One transfer; returns the time each of PARTS took, in seconds."""
         # in either direction, so that no account runs dry
         amount = random.choice((-1, 1)) * random.randint(1, 5)
-        first, second = random.sample(range(1, self.accounts + 1), 2)
+        first, second = random.sample(self.accounts, 2)
         cons = [self.a] if scenario.startswith('one_db') else [self.a, self.b]
         other = cons[-1]
         tpc = '_tpc' in scenario
@@ -61,96 +103,167 @@ class Bench:
         if not tpc:
             for con in cons:
                 con.commit()
-            return {'work': t1 - t0, 'commit': time.perf_counter() - t1}
-        for con in cons:
-            con.tpc_prepare()
+            return t1 - t0, None, None, time.perf_counter() - t1
+        parallel = scenario.endswith(('_parallel', '_both'))
+        self.each(cons, lambda con: con.tpc_prepare(), parallel)
         t2 = time.perf_counter()
-        log = scenario.endswith('_log')
+        log = '_log' in scenario
         if log:
             self.log_cur.execute(self.log_insert, (gtrid,))
             self.log.commit()
         t3 = time.perf_counter()
-        for con in cons:
-            con.tpc_commit()
+        self.each(cons, lambda con: con.tpc_commit(), parallel)
         t4 = time.perf_counter()
-        parts = {'work': t1 - t0, 'prepare': t2 - t1, 'commit': t4 - t3}
-        if log:
+        if not log:
+            return t1 - t0, t2 - t1, None, t4 - t3
+        if scenario.endswith(('_batch', '_both')):
+            self.decisions += 1
+            if self.decisions == BATCH:
+                self.delete_decisions()
+        else:
             self.log_cur2.execute(self.log_delete, (gtrid,))
             self.log.commit()
-            parts['log'] = (t3 - t2) + (time.perf_counter() - t4)
-        return parts
+        return t1 - t0, t2 - t1, (t3 - t2) + (time.perf_counter() - t4), t4 - t3
 
     def run(self, scenario, seconds):
         samples = []
         start = time.perf_counter()
         while time.perf_counter() - start < seconds:
             samples.append(self.transfer(scenario))
+        self.delete_decisions()
         return samples, time.perf_counter() - start
 
-    def total(self):
-        """All the money there is: transfers must not change it."""
-        total = 0
-        for con in (self.a, self.b):
-            cur = con.cursor()
-            cur.execute('select sum(balance) from accounts')
-            total += int(cur.fetchone()[0])
-            cur.close()
-            con.commit()
-        return total
 
-    def server(self):
-        cur = self.a.cursor()
-        cur.execute("select rdb$get_context('SYSTEM', 'ENGINE_VERSION') from rdb$database")
-        version = cur.fetchone()[0]
-        cur.close()
-        self.a.commit()
-        return version
+def set_barrier(b):
+    global barrier
+    barrier = b
 
 
-def summary(runs):
-    ms = sorted(sum(s.values()) * 1000 for samples, _ in runs for s in samples)
-    parts = {}
-    for samples, _ in runs:
-        for s in samples:
-            for name, value in s.items():
-                parts.setdefault(name, []).append(value * 1000)
+def client(accounts, scenarios, seconds, rounds):
+    """A process of its own for each client: threads would share one interpreter
+    lock and measure that. All clients do the same scenario at the same time."""
+    try:
+        bench = Bench(accounts)
+        runs = {scenario: [] for scenario in scenarios}
+        for scenario in scenarios:                      # warm up
+            barrier.wait(120)
+            bench.run(scenario, min(1, seconds))
+        for _ in range(rounds):                         # interleaved, so that a slow moment hits them all
+            for scenario in scenarios:
+                barrier.wait(120)
+                runs[scenario].append(bench.run(scenario, seconds))
+        return runs
+    except Exception:
+        barrier.abort()                                 # do not let the others wait
+        raise
+
+
+def query(bank, sql):
+    con = connect(bank)
+    try:
+        cur = con.cursor()
+        cur.execute(sql)
+        return cur.fetchone()[0]
+    finally:
+        con.close()
+
+
+def total():
+    """All the money there is: transfers must not change it."""
+    return sum(int(query(bank, 'select sum(balance) from accounts')) for bank in ('bank_a', 'bank_b'))
+
+
+def summary(clients, scenario):
+    """`clients` has the runs of each client, one for every round."""
+    runs = [c[scenario] for c in clients]
+    rates = [sum(len(samples) / elapsed for samples, elapsed in one_round) for one_round in zip(*runs)]
+    samples = [s for r in runs for one, _ in r for s in one]
+    ms = sorted(sum(v for v in s if v is not None) * 1000 for s in samples)
     return {
-        'per_second': round(statistics.median(len(samples) / elapsed for samples, elapsed in runs), 1),
+        'per_second': round(statistics.median(rates), 1),
         'median_ms': round(statistics.median(ms), 3),
         'p95_ms': round(ms[int(len(ms) * 0.95)], 3),
-        'parts_ms': {name: round(statistics.median(v), 3) for name, v in parts.items()},
+        # The mean, not the median: deleting a batch is rare and slow
+        'parts_ms': {name: round(statistics.fmean(s[i] for s in samples) * 1000, 3)
+                     for i, name in enumerate(PARTS) if samples[0][i] is not None},
         'transfers': len(ms),
     }
 
 
+def bench_transfers(args):
+    scenarios = args.scenarios.split(',')
+    unknown = set(scenarios) - set(SCENARIOS)
+    if unknown:
+        raise SystemExit('no such scenario: ' + ', '.join(unknown))
+    size = args.accounts // args.clients
+    before = total()
+    context = multiprocessing.get_context('spawn')
+    with ProcessPoolExecutor(args.clients, context, set_barrier, (context.Barrier(args.clients),)) as pool:
+        futures = [pool.submit(client, range(i * size + 1, (i + 1) * size + 1), scenarios, args.seconds, args.rounds)
+                   for i in range(args.clients)]
+        clients = [f.result() for f in futures]
+    if total() != before:
+        raise SystemExit('the total balance changed: %d -> %d' % (before, total()))
+    result = {'clients': args.clients, 'seconds': args.seconds, 'rounds': args.rounds,
+              'scenarios': {scenario: summary(clients, scenario) for scenario in scenarios}}
+    for scenario, r in result['scenarios'].items():
+        print('%-24s %8.1f/s  median %7.3f ms  p95 %7.3f ms  %s' % (
+            scenario, r['per_second'], r['median_ms'], r['p95_ms'], r['parts_ms']))
+    return result
+
+
+def bench_recovery(count):
+    before = total()
+    cons = {bank: connect(bank) for bank in ('bank_a', 'bank_b')}
+    log = transfer.DecisionLog()
+    for i in range(count):
+        gtrid = str(uuid.uuid4())
+        for bank, amount in (('bank_a', -1), ('bank_b', 1)):
+            # The driver's Transaction class can have many of them on one connection
+            transaction = Transaction(cons[bank])
+            transaction.tpc_begin((FORMAT_ID, gtrid, bank))
+            cur = Cursor(transaction)
+            cur.execute(UPDATE, (amount, i + 1))
+            cur.close()
+            transaction.tpc_prepare()
+        if i % 2 == 0:
+            log.commit_decided(gtrid)
+    for con in cons.values():
+        con.sock.close()                # as in a crash
+    log.close()
+    time.sleep(1)                       # let the server notice
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        start = time.perf_counter()
+        log = transfer.DecisionLog()
+        banks, problems = transfer.recover(log)
+        seconds = time.perf_counter() - start
+    for con in banks.values():
+        con.close()
+    log.close()
+    left = sum(query(bank, 'select count(*) from rdb$transactions where rdb$transaction_state = 1') for bank in cons)
+    if problems or left or total() != before:
+        raise SystemExit('recovery failed: %s, %d left in limbo' % (problems, left))
+    print('recovery of %d transfers: %.3f s, %.2f ms each' % (count, seconds, seconds * 1000 / count))
+    return {'transfers': count, 'recovery_seconds': round(seconds, 4)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--scenarios', default=','.join(SCENARIOS), help='separated by commas')
+    parser.add_argument('--clients', type=int, default=1)
     parser.add_argument('--seconds', type=float, default=3, help='per scenario and round')
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--accounts', type=int, default=100)
+    parser.add_argument('--recovery', type=int, metavar='N')
     parser.add_argument('--json')
     args = parser.parse_args()
-
-    bench = Bench(args.accounts)
-    before = bench.total()
-    for scenario in SCENARIOS:                      # warm up
-        bench.run(scenario, min(1, args.seconds))
-    runs = {scenario: [] for scenario in SCENARIOS}
-    for _ in range(args.rounds):                    # interleaved, so that a slow moment hits them all
-        for scenario in SCENARIOS:
-            runs[scenario].append(bench.run(scenario, args.seconds))
-    if bench.total() != before:
-        raise SystemExit('the total balance changed: %d -> %d' % (before, bench.total()))
-
     result = {
         'driver': 'pyfirebirdsql', 'version': firebirdsql.__version__,
-        'runtime': 'Python ' + platform.python_version(), 'server': bench.server(),
-        'seconds': args.seconds, 'rounds': args.rounds,
-        'scenarios': {scenario: summary(r) for scenario, r in runs.items()},
+        'runtime': 'Python ' + platform.python_version(),
+        'server': query('bank_a', "select rdb$get_context('SYSTEM', 'ENGINE_VERSION') from rdb$database"),
     }
-    for scenario, r in result['scenarios'].items():
-        print('%-15s %8.1f/s  median %7.3f ms  p95 %7.3f ms  %s' % (
-            scenario, r['per_second'], r['median_ms'], r['p95_ms'], r['parts_ms']))
+    result.update(bench_recovery(args.recovery) if args.recovery else bench_transfers(args))
     if args.json:
         with open(args.json, 'w') as f:
             json.dump(result, f, indent=1)

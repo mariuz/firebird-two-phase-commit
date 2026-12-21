@@ -77,7 +77,7 @@ public final class Transfer {
     }
 
     /** Global transactions whose commit was decided; see DecisionLog in transfer.py. */
-    private static final class DecisionLog implements AutoCloseable {
+    static final class DecisionLog implements AutoCloseable {
         private final XAConnection xaConnection = Banks.connect("bank_a");
         private final Connection connection = xaConnection.getConnection();     // in auto-commit mode
 
@@ -132,7 +132,7 @@ public final class Transfer {
         }
     }
 
-    private static void closeQuietly(XAConnection connection) {
+    static void closeQuietly(XAConnection connection) {
         try {
             connection.close();
         } catch (SQLException e) {
@@ -223,7 +223,7 @@ public final class Transfer {
      * @param banks receives the connections
      * @return the problems by bank
      */
-    private static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log) throws SQLException {
+    static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log) throws SQLException {
         Set<String> decided = log.decided();
         Map<String, String> problems = new LinkedHashMap<>();
         for (String name : List.of("bank_a", "bank_b")) {

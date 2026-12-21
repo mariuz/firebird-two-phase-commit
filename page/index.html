@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-phase commit with Firebird: benchmark</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --text: #191919; --muted: #666666; --grid: #e4e4e4; --axis: #b8b8b8;
+  --s1: #257de0; --s2: #f47230; --p1: #00b894; --p2: #f2a600; --p3: #ee7fac; --p4: #008a17;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919; --text: #efefef; --muted: #9c9c9c; --grid: #333333; --axis: #5a5a5a;
+    --s1: #338ced; --s2: #e76624; --p1: #00a888; --p2: #d28e05; --p3: #e24d8b; --p4: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 980px; padding: 24px 16px 64px; background: var(--surface); color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 48px 0 4px; }
+h3 { font-size: 14px; margin: 0 0 4px; }
+p { margin: 4px 0 12px; max-width: 70ch; }
+a { color: var(--s1); }
+.muted, .legend, figcaption { color: var(--muted); font-size: 14px; }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
+.controls label { font-size: 14px; color: var(--muted); }
+select { display: block; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 6px 8px; min-width: 180px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; margin: 24px 0; }
+.tile b { display: block; font-size: 30px; line-height: 1.2; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 24px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--muted); font-size: 12px; }
+svg text.name { fill: var(--text); font-size: 13px; }
+svg text.value { fill: var(--text); }
+[data-tip] { cursor: default; outline-offset: 2px; }
+details { margin: 12px 0; }
+summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 12px 4px 0; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); font-size: 13px;
+  padding: 6px 9px; border-radius: 6px; white-space: pre-line; max-width: 280px; display: none; z-index: 1; }
+</style>
+</head>
+<body>
+<h1>What does two-phase commit cost?</h1>
+<p>Transfers of money between two <a href="https://firebirdsql.org">Firebird</a> databases that either happen in both or in
+neither, with pyfirebirdsql (Python) and Jaybird (Java). Measured by a GitHub Action for every release of
+<a href="https://github.com/mariuz/firebird-two-phase-commit">firebird-two-phase-commit</a>.</p>
+
+<div class="controls">
+  <label>Release <select id="run"></select></label>
+  <label>Firebird <select id="server"></select></label>
+</div>
+<p class="muted" id="about">Loading the results…</p>
+<div id="content" hidden>
+<div class="tiles" id="tiles"></div>
+
+<h2>Eight ways to make a transfer</h2>
+<p>One client, both servers on the same machine. Longer is better.</p>
+<div id="transfers"></div>
+
+<h2>Where the time goes</h2>
+<p>Mean time of the parts of one transfer. Shorter is better.</p>
+<div id="parts"></div>
+
+<h2>Several clients at the same time</h2>
+<p>Transfers per second of all clients together. Each client has accounts of its own, so they do not wait for each other's
+rows. They do share the machine with the servers.</p>
+<div id="clients"></div>
+
+<h2>A slower network</h2>
+<p>Median time of a transfer when every round trip between the client and the servers takes longer. The steeper the line,
+the more round trips a transfer needs.</p>
+<div id="delay"></div>
+
+<h2>Recovery with many transactions in limbo</h2>
+<p>A crash leaves this many transfers prepared in both databases, half of them decided. The time to resolve one transfer: a
+flat line means that recovery takes twice as long for twice as many, a rising one that it takes longer than that.</p>
+<div id="recovery"></div>
+
+<h2>All runs</h2>
+<div class="scroll"><table id="runs"></table></div>
+
+<h2>How to read this</h2>
+<p>These are short runs with tiny transactions on a shared virtual machine. They show proportions, not what your system will
+do. Each Firebird version is measured on a machine of its own, and so is each release: compare the bars within one
+selection, not one selection with another. The two drivers are measured one after the other on the same machine.
+<a href="https://github.com/mariuz/firebird-two-phase-commit/blob/main/docs/benchmark.md">More about the method</a>.</p>
+</div>
+<div id="tip" role="status"></div>
+
+<script>
+'use strict';
+const NAMES = {
+  one_db: 'One database, ordinary commit',
+  one_db_tpc: 'One database, two-phase commit',
+  two_db: 'Two databases, ordinary commits (not atomic)',
+  two_db_tpc: 'Two databases, two-phase commit',
+  two_db_tpc_log: '… with decision log',
+  two_db_tpc_log_parallel: '… with log, in parallel',
+  two_db_tpc_log_batch: '… with log, deleted in batches',
+  two_db_tpc_log_both: '… with log, parallel and batches',
+};
+const FULL_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, v.replace('…', 'Two-phase commit')]));
+const PARTS = {work: 'work', prepare: 'prepare', log: 'decision log', commit: 'commit'};
+const COLORS = ['var(--s1)', 'var(--s2)'];
+const PART_COLORS = {work: 'var(--p1)', prepare: 'var(--p2)', log: 'var(--p3)', commit: 'var(--p4)'};
+const $ = id => document.getElementById(id);
+
+function el(name, attributes = {}, ...children) {
+  const svg = ['svg', 'g', 'line', 'path', 'circle', 'text', 'rect'].includes(name);
+  const e = svg ? document.createElementNS('http://www.w3.org/2000/svg', name) : document.createElement(name);
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+}
+const digits = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+
+function mark(shape, tip) {
+  shape.setAttribute('data-tip', tip);
+  shape.setAttribute('tabindex', '0');
+  shape.setAttribute('role', 'img');
+  shape.setAttribute('aria-label', tip.replaceAll('\n', ', '));
+  return shape;
+}
+function showTip(e) {
+  const target = e.target.closest?.('[data-tip]');
+  const tip = $('tip');
+  if (!target) { tip.style.display = 'none'; return; }
+  tip.textContent = target.dataset.tip;
+  tip.style.display = 'block';
+  const box = target.getBoundingClientRect();
+  const x = e.type === 'pointermove' ? e.clientX : box.right, y = e.type === 'pointermove' ? e.clientY : box.top;
+  tip.style.left = Math.max(4, Math.min(x + 14, innerWidth - tip.offsetWidth - 4)) + 'px';
+  tip.style.top = Math.max(4, y - tip.offsetHeight - 10) + 'px';
+}
+document.addEventListener('pointermove', showTip);
+document.addEventListener('focusin', showTip);
+document.addEventListener('focusout', () => $('tip').style.display = 'none');
+
+function legend(entries) {
+  return el('div', {class: 'legend'}, ...entries.map(([name, color]) =>
+    el('span', {}, el('i', {style: 'background:' + color}), name)));
+}
+function table(head, rows) {
+  const t = el('table', {}, el('tr', {}, ...head.map(h => el('th', {scope: 'col'}, h))),
+    ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, String(c))))));
+  return el('details', {}, el('summary', {}, 'Show the numbers'), el('div', {class: 'scroll'}, t));
+}
+function niceTicks(max, count = 4) {
+  const raw = max / count, power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => s >= raw);
+  const ticks = [];
+  for (let v = 0; v < max + step * 0.999; v += step) ticks.push(+v.toPrecision(6));
+  return ticks;
+}
+// A bar with a square start and a rounded end
+function bar(x, y, w, h, color, round = true) {
+  const r = round ? Math.min(4, w, h / 2) : 0;
+  return el('path', {fill: color,
+    d: `M${x},${y}h${w - r}a${r},${r} 0 0 1 ${r},${r}v${h - 2 * r}a${r},${r} 0 0 1 ${-r},${r}h${r - w}z`});
+}
+
+function groupedBars(width, groups, max, unit) {
+  const thick = 12, step = 58, space = 74;
+  const svg = el('svg', {viewBox: `0 0 ${width} ${groups.length * step}`, height: groups.length * step});
+  groups.forEach((g, i) => {
+    const top = i * step;
+    svg.append(el('text', {class: 'name', x: 0, y: top + 14}, g.name));
+    g.bars.forEach((b, j) => {
+      const w = Math.max(1, b.value / max * (width - space)), y = top + 21 + j * (thick + 2);
+      svg.append(mark(bar(0, y, w, thick, COLORS[j]), b.tip),
+        el('text', {class: 'value', x: w + 6, y: y + 10}, digits(b.value) + unit));
+    });
+  });
+  return svg;
+}
+
+function stackedBars(width, rows, max) {
+  const step = 44, space = 70;
+  const svg = el('svg', {viewBox: `0 0 ${width} ${rows.length * step}`, height: rows.length * step});
+  rows.forEach((row, i) => {
+    const y = i * step + 20;
+    svg.append(el('text', {class: 'name', x: 0, y: y - 6}, row.name));
+    const parts = Object.entries(row.parts);
+    let x = 0;
+    parts.forEach(([part, value], j) => {
+      const w = value / max * (width - space);
+      svg.append(mark(bar(x, y, Math.max(1, w - 2), 14, PART_COLORS[part], j === parts.length - 1),
+        `${row.full}\n${PARTS[part]}: ${digits(value)} ms`));
+      x += w;
+    });
+    svg.append(el('text', {class: 'value', x: x + 4, y: y + 11}, digits(parts.reduce((s, p) => s + p[1], 0)) + ' ms'));
+  });
+  return svg;
+}
+
+function lines(width, series, xs, max, xLabel, tip) {
+  const height = 210, left = 44, right = 14, top = 10, bottom = 40;
+  const ticks = niceTicks(max), yMax = ticks.at(-1), xMax = xs.at(-1);
+  const X = v => left + v / xMax * (width - left - right), Y = v => height - bottom - v / yMax * (height - top - bottom);
+  const svg = el('svg', {viewBox: `0 0 ${width} ${height}`, height});
+  for (const t of ticks) {
+    svg.append(el('line', {x1: left, x2: width - right, y1: Y(t), y2: Y(t), stroke: t ? 'var(--grid)' : 'var(--axis)'}),
+      el('text', {x: left - 6, y: Y(t) + 4, 'text-anchor': 'end'}, String(t)));
+  }
+  let last = -Infinity;
+  for (const x of xs) {
+    if (X(x) - last < 24) continue;
+    last = X(x);
+    svg.append(el('text', {x: X(x), y: height - bottom + 16, 'text-anchor': 'middle'}, String(x)));
+  }
+  svg.append(el('text', {x: (left + width - right) / 2, y: height - 6, 'text-anchor': 'middle'}, xLabel));
+  series.forEach((s, i) => {
+    svg.append(el('path', {d: 'M' + s.values.map((v, k) => X(xs[k]) + ',' + Y(v)).join('L'), fill: 'none',
+      stroke: COLORS[i], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
+    s.values.forEach((v, k) => svg.append(el('circle', {cx: X(xs[k]), cy: Y(v), r: 4, fill: COLORS[i],
+      stroke: 'var(--surface)', 'stroke-width': 2})));
+  });
+  // One wide target for each x, with the values of all series
+  xs.forEach((x, k) => {
+    const from = k ? (X(xs[k - 1]) + X(x)) / 2 : left - 8, to = k < xs.length - 1 ? (X(x) + X(xs[k + 1])) / 2 : width;
+    svg.append(mark(el('rect', {x: from, y: top, width: to - from, height: height - top - bottom, fill: 'transparent'}),
+      tip(x) + '\n' + series.map(s => s.name + ': ' + s.format(s.values[k])).join('\n')));
+  });
+  return svg;
+}
+
+// Panels are drawn for their real width, and again when it changes
+const drawings = [];
+function panel(parent, title, draw) {
+  const box = el('div'), inner = el('figure', {style: 'margin:0'});
+  if (title) inner.append(el('h3', {}, title));
+  inner.append(box);
+  parent.append(inner);
+  drawings.push(() => box.replaceChildren(draw(Math.max(220, inner.clientWidth))));
+}
+function redraw() { drawings.forEach(d => d()); }
+let resizing;
+addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(redraw); });
+
+function show(run, server) {
+  drawings.length = 0;
+  const drivers = server.drivers, driverLegend = () => legend(drivers.map((d, i) => [d.driver, COLORS[i]]));
+  for (const id of ['tiles', 'transfers', 'parts', 'clients', 'delay', 'recovery']) $(id).replaceChildren();
+
+  $('about').replaceChildren(`Firebird ${server.firebird}, ${drivers.map(d => `${d.driver} ${d.version} on ${d.runtime}`).join(', ')}, `
+    + `${server.cpus} processors. ${server.transfers.seconds} seconds for each bar, ${server.transfers.rounds} times. ${run.date}, `,
+    el('a', {href: run.run}, 'log of the run'), '.');
+  if (server.quick) $('about').append(' This was only a quick test: the numbers mean little.');
+
+  const ratio = (a, b) => drivers.map(d => (d.transfers[a].median_ms / d.transfers[b].median_ms).toFixed(1) + '×');
+  const same = v => v.every(x => x === v[0]) ? v[0] : v.join(' / ');
+  const names = drivers.map(d => d.driver).join(' / ');
+  for (const [value, text] of [
+    [ratio('two_db_tpc', 'two_db'), 'as long as two ordinary commits, for two-phase commit'],
+    [ratio('two_db_tpc_log', 'two_db'), 'as long with the decision log that a coordinator needs'],
+    [ratio('two_db_tpc_log_both', 'two_db'), 'as long with the log, in parallel and with batches'],
+  ]) $('tiles').append(el('div', {class: 'tile'}, el('b', {}, same(value)), el('span', {}, text + ' '),
+      el('div', {class: 'muted'}, same(value).includes('/') ? names : 'both drivers')));
+
+  const scenarios = Object.keys(NAMES);
+  const max = Math.max(...drivers.flatMap(d => scenarios.map(s => d.transfers[s].per_second)));
+  $('transfers').append(driverLegend());
+  panel($('transfers'), '', w => groupedBars(w, scenarios.map(s => ({name: NAMES[s], bars: drivers.map(d => {
+    const r = d.transfers[s];
+    return {value: r.per_second, tip: `${FULL_NAMES[s]}\n${d.driver}: ${digits(r.per_second)} per second\nmedian ${digits(r.median_ms)} ms, 95% within ${digits(r.p95_ms)} ms`};
+  })})), max, '/s'));
+  $('transfers').append(table(['', ...drivers.flatMap(d => [d.driver + ', per second', 'median ms', '95th percentile'])],
+    scenarios.map(s => [FULL_NAMES[s], ...drivers.flatMap(d => [d.transfers[s].per_second, d.transfers[s].median_ms, d.transfers[s].p95_ms])])));
+
+  const sum = r => Object.values(r.parts_ms).reduce((a, b) => a + b, 0);
+  const maxParts = Math.max(...drivers.flatMap(d => scenarios.map(s => sum(d.transfers[s]))));
+  $('parts').append(legend(Object.entries(PARTS).map(([k, v]) => [v, PART_COLORS[k]])));
+  const partPanels = el('div', {class: 'panels', style: 'grid-template-columns:repeat(auto-fit,minmax(300px,1fr))'});
+  $('parts').append(partPanels);
+  for (const d of drivers) panel(partPanels, d.driver, w => stackedBars(w,
+    scenarios.map(s => ({name: NAMES[s], full: FULL_NAMES[s] + ', ' + d.driver, parts: d.transfers[s].parts_ms})), maxParts));
+  $('parts').append(table(['', 'Driver', ...Object.values(PARTS).map(p => p + ', ms')], scenarios.flatMap(s =>
+    drivers.map(d => [FULL_NAMES[s], d.driver, ...Object.keys(PARTS).map(p => d.transfers[s].parts_ms[p] ?? '')]))));
+
+  // Clients and delay: a panel for each scenario, with the same scale
+  const multiples = (id, key, xKey, field, xLabel, tip, unit) => {
+    const xs = drivers[0][key].map(p => p[xKey]), panels = el('div', {class: 'panels'});
+    const list = Object.keys(drivers[0][key][0].scenarios);
+    const top = Math.max(...drivers.flatMap(d => d[key].flatMap(p => list.map(s => p.scenarios[s][field]))));
+    $(id).append(driverLegend(), panels);
+    for (const s of list) panel(panels, FULL_NAMES[s], w => lines(w, drivers.map(d => ({name: d.driver,
+      values: d[key].map(p => p.scenarios[s][field]), format: v => digits(v) + unit})), xs, top, xLabel, tip));
+    $(id).append(table([xLabel, 'Driver', ...list.map(s => FULL_NAMES[s] + (field === 'median_ms' ? ', ms' : ', per second'))],
+      xs.flatMap((x, k) => drivers.map(d => [x, d.driver, ...list.map(s => d[key][k].scenarios[s][field])]))));
+  };
+  multiples('clients', 'clients', 'clients', 'per_second', 'clients', x => x === 1 ? '1 client' : x + ' clients', '/s');
+  multiples('delay', 'delay', 'round_trip_ms', 'median_ms', 'added to each round trip, ms', x => `round trip ${x} ms longer`, ' ms');
+
+  const counts = drivers[0].recovery.map(r => r.transfers);
+  const each = d => d.recovery.map(r => r.seconds * 1000 / r.transfers);
+  $('recovery').append(driverLegend());
+  panel($('recovery'), 'Milliseconds for each transfer', w => lines(w, drivers.map(d => ({name: d.driver, values: each(d),
+    format: v => digits(v) + ' ms each'})), counts, Math.max(...drivers.flatMap(each)), 'transfers left in limbo',
+    x => x + ' transfers'));
+  $('recovery').append(table(['Transfers', ...drivers.flatMap(d => [d.driver + ', seconds', 'ms each'])],
+    counts.map((c, k) => [c, ...drivers.flatMap(d => [d.recovery[k].seconds, digits(each(d)[k])])])));
+  $('content').hidden = false;
+  redraw();
+}
+
+async function load(url) {
+  const response = await fetch(url, {cache: 'no-cache'});
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.json();
+}
+let current;
+async function choose(name, firebird) {
+  current = await load(`data/${encodeURIComponent(name)}.json`);
+  const servers = current.servers;
+  const major = v => v.split('.')[0];
+  const chosen = servers.find(s => major(s.firebird) === firebird) ?? servers.find(s => major(s.firebird) === '5') ?? servers[0];
+  $('server').replaceChildren(...servers.map(s => new Option(s.firebird, major(s.firebird), false, s === chosen)));
+  show(current, chosen);
+  history.replaceState(null, '', '#' + name + '/' + major(chosen.firebird));
+}
+(async () => {
+  try {
+    const runs = await load('data/index.json');
+    const [name, firebird] = decodeURIComponent(location.hash.slice(1)).split('/');
+    // The newest release; a run without a tag only if there is nothing else
+    const chosen = runs.find(r => r.name === name) ?? runs.find(r => r.name !== 'preview') ?? runs[0];
+    const label = r => r.name === 'preview' ? 'preview, not a release' : r.name;
+    $('run').append(...runs.map(r => new Option(`${label(r)} (${r.date})`, r.name, false, r === chosen)));
+    $('runs').append(el('tr', {}, ...['Release', 'Date', 'Commit', 'Log'].map(h => el('th', {scope: 'col'}, h))),
+      ...runs.map(r => el('tr', {}, el('td', {}, label(r)), el('td', {}, r.date),
+        el('td', {}, el('a', {href: 'https://github.com/mariuz/firebird-two-phase-commit/commit/' + r.commit}, r.commit.slice(0, 7))),
+        el('td', {}, el('a', {href: r.run}, 'run')))));
+    $('run').onchange = () => choose($('run').value, $('server').value);
+    $('server').onchange = () => choose($('run').value, $('server').value);
+    await choose(chosen.name, firebird);
+  } catch (e) {
+    $('about').textContent = 'The results could not be loaded: ' + e.message;
+  }
+})();
+</script>
+</body>
+</html>
