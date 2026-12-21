@@ -36,7 +36,7 @@ Java 21.0.13.1.
 * **One database is much cheaper than two.** If the data can live together, an ordinary transaction gives the same
   guarantee in a fifth of the time.
 * **The driver hardly matters here.** pyfirebirdsql, written in Python alone, and firebird-driver, with Firebird's own client
-  library, were within about 5% of each other, and Jaybird 10 to 20% faster. The time goes to the servers.
+  library, were within about 5% of each other, and Jaybird 5 to 20% faster. The time goes to the servers.
 
 ### Several clients at the same time
 
