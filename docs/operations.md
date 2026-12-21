@@ -4,7 +4,7 @@ What to do when a transaction is stuck in limbo and no program is taking care of
 
 ## The symptom
 
-Somebody reads or changes a row, and gets
+The program that prepared the transaction is gone. Somebody reads or changes a row, and gets
 
 ```
 record from transaction 25 is stuck in limbo

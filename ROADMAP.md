@@ -1,0 +1,61 @@
+# Roadmap
+
+Where this project is going. There are no dates. Small, concrete tasks are in [TODO.md](TODO.md).
+
+```mermaid
+flowchart LR
+    D["Done<br/>transfer, recovery,<br/>both drivers together"] --> N["1. Correct in every failure<br/>errors in the second phase,<br/>servers that go away"]
+    N --> R["2. Released drivers<br/>no branch to install"]
+    R --> M["3. Closer to real use<br/>transaction manager,<br/>asyncio, several clients"]
+    M --> O["4. More participants<br/>other drivers and databases"]
+```
+
+## Done
+
+- [x] Transfer between two databases with a decision log, in Python and Java
+- [x] Recovery of a crash in one language by the other
+- [x] Tests on Firebird 3, 4, 5 and a snapshot of 6, on every push and weekly
+- [x] Benchmark of five ways to make a transfer
+- [x] Documentation of the protocol, the internals and the ID format
+- [x] Two reports about Jaybird's XA recovery, [posted to firebird-java](https://groups.google.com/g/firebird-java/c/hS7iSoL57ok)
+
+## 1. Correct in every failure
+
+The crashes of the program are covered. The failures of everything else are explained in the documentation, but not all of
+them are handled and tested.
+
+- [ ] An error in the second phase is reported as "decided, not finished", and tried again
+- [ ] Tests that restart a server while a transaction is prepared
+- [ ] Tests that cut the network during `prepare` and during `commit`
+- [ ] Protection against two coordinators at once
+
+## 2. Released drivers
+
+| Waiting for | What changes here |
+|---|---|
+| [pyfirebirdsql #157](https://github.com/nakagami/pyfirebirdsql/pull/157), the `tpc_*` methods | `requirements.txt` names a release instead of a branch |
+| [pyfirebirdsql #158](https://github.com/nakagami/pyfirebirdsql/pull/158), `begin()` with asyncio | an asyncio version becomes practical |
+| an answer to the [reports about Jaybird](docs/jaybird-reports/README.md) | `Transfer.java` may no longer need to skip resolved transactions, and `test_resolved_are_kept` changes |
+| the release of Firebird 6 | the snapshot in the tests becomes the release |
+
+## 3. Closer to real use
+
+- [ ] An example with a transaction manager for Java, such as Narayana, in place of `Transfer.java`, with a branch
+      prepared by Python that it has to leave alone
+- [ ] An asyncio version that prepares and commits all databases in parallel
+- [ ] Benchmark with several clients, and with a delay in the network
+- [ ] The outbox as a second sample, to compare the two
+
+## 4. More participants
+
+- [ ] Other Firebird drivers, if they can prepare with a message
+- [ ] A transfer between Firebird and PostgreSQL, whose `PREPARE TRANSACTION` serves the same purpose
+
+## Not planned
+
+* **A transaction manager.** This is a sample to learn from. For Java there are good ones, and for Python the decision log
+  and recovery of `transfer.py` are a starting point.
+* **Three-phase commit or consensus protocols.** They solve the problem of the lost coordinator, but Firebird has no
+  support for them.
+
+Ideas and corrections are welcome as [issues](https://github.com/mariuz/firebird-two-phase-commit/issues).

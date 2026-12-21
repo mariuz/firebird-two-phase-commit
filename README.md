@@ -12,11 +12,14 @@ way round.** The tests prove it on every push, with real servers.
 
 | | |
 |---|---|
-| [How two-phase commit works](docs/two-phase-commit.md) | the protocol, what happens in a crash, what "in limbo" means |
+| [How two-phase commit works](docs/two-phase-commit.md) | the protocol in diagrams, every kind of crash, what it does not give you, glossary |
+| [Internals](docs/internals.md) | what is sent to Firebird and what the server writes, step by step |
+| [Architecture](docs/architecture.md) | how the sample is built, and why |
 | [How to use it](docs/howto.md) | the code in Python and Java, side by side, and the mistakes to avoid |
 | [Interoperability](docs/interoperability.md) | the ID format byte by byte, and where the drivers differ |
 | [Operations](docs/operations.md) | finding and resolving transactions in limbo by hand |
 | [Benchmark](docs/benchmark.md) | what it costs |
+| [Roadmap](ROADMAP.md), [to do](TODO.md) | where it is going, and known defects |
 
 > **pyfirebirdsql needs a version with the `tpc_*` methods.** They are proposed in
 > [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157) and not in a release yet;
@@ -97,12 +100,14 @@ python/
   init.py                  creates or resets the tables
   transfer.py              the coordinator: transfer, decision log, recovery
   tool.py                  single steps
+  walkthrough.py           shows what is sent and stored at each step
   bench.py                 benchmark
 java/src/main/java/demo/
   Banks.java  BankXid.java  Transfer.java  Tool.java  Bench.java      the same in Java
 tests/test_interop.py      both drivers against the same databases
 report.py                  turns benchmark results into a table
 docs/
+ROADMAP.md  TODO.md
 ```
 
 ## Tests and benchmark
