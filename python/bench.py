@@ -43,7 +43,8 @@ class Bench:
 
     def transfer(self, scenario):
         """One transfer; returns the time each part of it took, in seconds."""
-        amount = random.randint(1, 5)
+        # in either direction, so that no account runs dry
+        amount = random.choice((-1, 1)) * random.randint(1, 5)
         first, second = random.sample(range(1, self.accounts + 1), 2)
         cons = [self.a] if scenario.startswith('one_db') else [self.a, self.b]
         other = cons[-1]

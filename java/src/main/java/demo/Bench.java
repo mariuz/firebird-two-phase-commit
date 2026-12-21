@@ -77,7 +77,8 @@ public final class Bench {
     /** One transfer; returns the time each part of it took, in the order of PARTS, in nanoseconds. */
     private long[] transfer(String scenario) throws Exception {
         var random = ThreadLocalRandom.current();
-        long amount = random.nextInt(1, 6);
+        // in either direction, so that no account runs dry
+        long amount = random.nextInt(1, 6) * (random.nextBoolean() ? 1 : -1);
         int first = random.nextInt(1, ACCOUNTS + 1);
         int second = (first - 1 + random.nextInt(1, ACCOUNTS)) % ACCOUNTS + 1;      // another one
         boolean oneDb = scenario.startsWith("one_db");
