@@ -1,0 +1,3940 @@
+{
+ "name": "preview",
+ "date": "2026-12-21",
+ "commit": "72cacf647584ac6d622b97f70ade440274fcfeba",
+ "run": "https://github.com/mariuz/firebird-two-phase-commit/actions/runs/50800459359",
+ "servers": [
+  {
+   "firebird": "3.0.14",
+   "cpus": 4,
+   "quick": false,
+   "transfers": {
+    "seconds": 3,
+    "rounds": 3
+   },
+   "variants": {
+    "seconds": 2,
+    "rounds": 2
+   },
+   "drivers": [
+    {
+     "driver": "pyfirebirdsql",
+     "version": "1.5.1",
+     "runtime": "Python 3.12.16",
+     "server": "3.0.14",
+     "transfers": {
+      "one_db": {
+       "per_second": 375.8,
+       "median_ms": 1.118,
+       "p95_ms": 2.508,
+       "parts_ms": {
+        "work": 1.64,
+        "commit": 1.342
+       },
+       "transfers": 3087
+      },
+      "one_db_tpc": {
+       "per_second": 132.6,
+       "median_ms": 2.16,
+       "p95_ms": 16.971,
+       "parts_ms": {
+        "work": 1.286,
+        "prepare": 3.646,
+        "commit": 1.535
+       },
+       "transfers": 1399
+      },
+      "two_db": {
+       "per_second": 313.1,
+       "median_ms": 1.743,
+       "p95_ms": 5.346,
+       "parts_ms": {
+        "work": 1.69,
+        "commit": 1.83
+       },
+       "transfers": 2560
+      },
+      "two_db_tpc": {
+       "per_second": 144.4,
+       "median_ms": 3.805,
+       "p95_ms": 22.731,
+       "parts_ms": {
+        "work": 1.7,
+        "prepare": 4.037,
+        "commit": 2.231
+       },
+       "transfers": 1151
+      },
+      "two_db_tpc_log": {
+       "per_second": 59.6,
+       "median_ms": 6.134,
+       "p95_ms": 44.856,
+       "parts_ms": {
+        "work": 1.777,
+        "prepare": 4.889,
+        "log": 3.395,
+        "commit": 3.267
+       },
+       "transfers": 680
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 96.1,
+       "median_ms": 4.604,
+       "p95_ms": 33.775,
+       "parts_ms": {
+        "work": 1.78,
+        "prepare": 2.938,
+        "log": 3.131,
+        "commit": 2.249
+       },
+       "transfers": 908
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 100.7,
+       "median_ms": 4.924,
+       "p95_ms": 29.68,
+       "parts_ms": {
+        "work": 1.487,
+        "prepare": 3.206,
+        "log": 1.706,
+        "commit": 3.188
+       },
+       "transfers": 943
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 121.2,
+       "median_ms": 3.599,
+       "p95_ms": 39.903,
+       "parts_ms": {
+        "work": 2.264,
+        "prepare": 2.648,
+        "log": 2.045,
+        "commit": 2.546
+       },
+       "transfers": 954
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 350.6,
+         "median_ms": 1.702,
+         "p95_ms": 3.331,
+         "parts_ms": {
+          "work": 1.52,
+          "commit": 1.321
+         },
+         "transfers": 1403
+        },
+        "two_db_tpc_log": {
+         "per_second": 75.7,
+         "median_ms": 5.487,
+         "p95_ms": 27.013,
+         "parts_ms": {
+          "work": 1.322,
+          "prepare": 6.779,
+          "log": 3.305,
+          "commit": 1.988
+         },
+         "transfers": 312
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 160.7,
+         "median_ms": 3.493,
+         "p95_ms": 14.515,
+         "parts_ms": {
+          "work": 1.186,
+          "prepare": 1.721,
+          "log": 1.578,
+          "commit": 1.721
+         },
+         "transfers": 644
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 236.1,
+         "median_ms": 2.188,
+         "p95_ms": 20.336,
+         "parts_ms": {
+          "work": 4.655,
+          "commit": 3.81
+         },
+         "transfers": 961
+        },
+        "two_db_tpc_log": {
+         "per_second": 78.2,
+         "median_ms": 7.634,
+         "p95_ms": 88.312,
+         "parts_ms": {
+          "work": 2.15,
+          "prepare": 7.784,
+          "log": 10.04,
+          "commit": 5.593
+         },
+         "transfers": 318
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 127.0,
+         "median_ms": 4.411,
+         "p95_ms": 81.221,
+         "parts_ms": {
+          "work": 2.961,
+          "prepare": 5.526,
+          "log": 2.715,
+          "commit": 3.873
+         },
+         "transfers": 546
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 642.8,
+         "median_ms": 2.521,
+         "p95_ms": 10.941,
+         "parts_ms": {
+          "work": 3.743,
+          "commit": 2.464
+         },
+         "transfers": 2574
+        },
+        "two_db_tpc_log": {
+         "per_second": 201.4,
+         "median_ms": 7.931,
+         "p95_ms": 86.775,
+         "parts_ms": {
+          "work": 2.403,
+          "prepare": 6.51,
+          "log": 6.351,
+          "commit": 4.557
+         },
+         "transfers": 820
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 311.8,
+         "median_ms": 5.797,
+         "p95_ms": 41.188,
+         "parts_ms": {
+          "work": 1.993,
+          "prepare": 3.777,
+          "log": 3.477,
+          "commit": 3.545
+         },
+         "transfers": 1269
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1290.0,
+         "median_ms": 4.06,
+         "p95_ms": 14.401,
+         "parts_ms": {
+          "work": 3.845,
+          "commit": 2.334
+         },
+         "transfers": 5165
+        },
+        "two_db_tpc_log": {
+         "per_second": 543.6,
+         "median_ms": 11.451,
+         "p95_ms": 30.873,
+         "parts_ms": {
+          "work": 2.853,
+          "prepare": 3.582,
+          "log": 5.36,
+          "commit": 2.902
+         },
+         "transfers": 2182
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 666.1,
+         "median_ms": 9.155,
+         "p95_ms": 25.13,
+         "parts_ms": {
+          "work": 3.285,
+          "prepare": 2.837,
+          "log": 3.385,
+          "commit": 2.454
+         },
+         "transfers": 2676
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 245.6,
+         "median_ms": 2.069,
+         "p95_ms": 3.726,
+         "parts_ms": {
+          "work": 2.259,
+          "commit": 1.832
+         },
+         "transfers": 1007
+        },
+        "two_db_tpc_log": {
+         "per_second": 96.8,
+         "median_ms": 6.302,
+         "p95_ms": 22.845,
+         "parts_ms": {
+          "work": 2.087,
+          "prepare": 3.663,
+          "log": 2.553,
+          "commit": 2.087
+         },
+         "transfers": 391
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 90.5,
+         "median_ms": 5.151,
+         "p95_ms": 29.677,
+         "parts_ms": {
+          "work": 1.533,
+          "prepare": 3.829,
+          "log": 3.296,
+          "commit": 2.592
+         },
+         "transfers": 386
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 130.6,
+         "median_ms": 4.094,
+         "p95_ms": 18.326,
+         "parts_ms": {
+          "work": 1.887,
+          "prepare": 3.002,
+          "log": 1.444,
+          "commit": 1.31
+         },
+         "transfers": 523
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 34.3,
+         "median_ms": 14.958,
+         "p95_ms": 80.172,
+         "parts_ms": {
+          "work": 13.242,
+          "commit": 16.732
+         },
+         "transfers": 141
+        },
+        "two_db_tpc_log": {
+         "per_second": 21.0,
+         "median_ms": 36.892,
+         "p95_ms": 85.034,
+         "parts_ms": {
+          "work": 10.189,
+          "prepare": 6.943,
+          "log": 19.421,
+          "commit": 10.98
+         },
+         "transfers": 85
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 23.2,
+         "median_ms": 32.582,
+         "p95_ms": 94.191,
+         "parts_ms": {
+          "work": 10.093,
+          "prepare": 8.406,
+          "log": 18.886,
+          "commit": 5.71
+         },
+         "transfers": 93
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 27.3,
+         "median_ms": 24.801,
+         "p95_ms": 82.033,
+         "parts_ms": {
+          "work": 10.633,
+          "prepare": 7.284,
+          "log": 11.337,
+          "commit": 7.884
+         },
+         "transfers": 117
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 25.6,
+         "median_ms": 33.394,
+         "p95_ms": 61.885,
+         "parts_ms": {
+          "work": 24.2,
+          "commit": 14.887
+         },
+         "transfers": 103
+        },
+        "two_db_tpc_log": {
+         "per_second": 6.2,
+         "median_ms": 123.461,
+         "p95_ms": 375.732,
+         "parts_ms": {
+          "work": 37.467,
+          "prepare": 35.951,
+          "log": 60.066,
+          "commit": 25.683
+         },
+         "transfers": 27
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 7.8,
+         "median_ms": 80.773,
+         "p95_ms": 652.821,
+         "parts_ms": {
+          "work": 31.268,
+          "prepare": 32.942,
+          "log": 39.428,
+          "commit": 23.4
+         },
+         "transfers": 32
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 8.4,
+         "median_ms": 83.289,
+         "p95_ms": 272.373,
+         "parts_ms": {
+          "work": 23.895,
+          "prepare": 39.576,
+          "log": 31.32,
+          "commit": 23.515
+         },
+         "transfers": 35
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 9.2,
+         "median_ms": 67.278,
+         "p95_ms": 330.158,
+         "parts_ms": {
+          "work": 66.611,
+          "commit": 43.157
+         },
+         "transfers": 40
+        },
+        "two_db_tpc_log": {
+         "per_second": 4.5,
+         "median_ms": 198.42,
+         "p95_ms": 477.117,
+         "parts_ms": {
+          "work": 46.751,
+          "prepare": 36.718,
+          "log": 107.149,
+          "commit": 32.626
+         },
+         "transfers": 19
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 4.9,
+         "median_ms": 174.216,
+         "p95_ms": 464.921,
+         "parts_ms": {
+          "work": 75.526,
+          "prepare": 25.161,
+          "log": 69.075,
+          "commit": 33.292
+         },
+         "transfers": 20
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 6.2,
+         "median_ms": 122.686,
+         "p95_ms": 331.553,
+         "parts_ms": {
+          "work": 43.554,
+          "prepare": 39.964,
+          "log": 40.473,
+          "commit": 34.453
+         },
+         "transfers": 27
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.1021
+      },
+      {
+       "transfers": 50,
+       "seconds": 1.1369
+      },
+      {
+       "transfers": 100,
+       "seconds": 3.9988
+      },
+      {
+       "transfers": 200,
+       "seconds": 10.2787
+      },
+      {
+       "transfers": 400,
+       "seconds": 48.5698
+      }
+     ]
+    },
+    {
+     "driver": "Jaybird",
+     "version": "6.0.7",
+     "runtime": "Java 21.0.13.1",
+     "server": "3.0.14",
+     "transfers": {
+      "one_db": {
+       "per_second": 521.6,
+       "median_ms": 1.029,
+       "p95_ms": 2.899,
+       "parts_ms": {
+        "work": 1.007,
+        "commit": 1.132
+       },
+       "transfers": 4208
+      },
+      "one_db_tpc": {
+       "per_second": 234.7,
+       "median_ms": 1.942,
+       "p95_ms": 7.956,
+       "parts_ms": {
+        "work": 1.085,
+        "prepare": 1.681,
+        "commit": 1.274
+       },
+       "transfers": 2227
+      },
+      "two_db": {
+       "per_second": 360.5,
+       "median_ms": 1.609,
+       "p95_ms": 3.712,
+       "parts_ms": {
+        "work": 1.503,
+        "commit": 1.411
+       },
+       "transfers": 3088
+      },
+      "two_db_tpc": {
+       "per_second": 140.4,
+       "median_ms": 3.587,
+       "p95_ms": 16.234,
+       "parts_ms": {
+        "work": 1.618,
+        "prepare": 3.643,
+        "commit": 2.141
+       },
+       "transfers": 1218
+      },
+      "two_db_tpc_log": {
+       "per_second": 80.6,
+       "median_ms": 5.094,
+       "p95_ms": 33.561,
+       "parts_ms": {
+        "work": 1.847,
+        "prepare": 4.87,
+        "log": 2.379,
+        "commit": 4.104
+       },
+       "transfers": 686
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 150.2,
+       "median_ms": 3.782,
+       "p95_ms": 15.532,
+       "parts_ms": {
+        "work": 1.419,
+        "prepare": 1.514,
+        "log": 2.104,
+        "commit": 1.535
+       },
+       "transfers": 1393
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 146.5,
+       "median_ms": 4.154,
+       "p95_ms": 21.79,
+       "parts_ms": {
+        "work": 1.422,
+        "prepare": 2.948,
+        "log": 1.247,
+        "commit": 2.496
+       },
+       "transfers": 1110
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 187.2,
+       "median_ms": 2.942,
+       "p95_ms": 16.07,
+       "parts_ms": {
+        "work": 1.337,
+        "prepare": 1.787,
+        "log": 1.092,
+        "commit": 1.38
+       },
+       "transfers": 1608
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 251.6,
+         "median_ms": 1.817,
+         "p95_ms": 6.904,
+         "parts_ms": {
+          "work": 2.287,
+          "commit": 1.767
+         },
+         "transfers": 1028
+        },
+        "two_db_tpc_log": {
+         "per_second": 93.3,
+         "median_ms": 5.628,
+         "p95_ms": 30.023,
+         "parts_ms": {
+          "work": 2.235,
+          "prepare": 3.559,
+          "log": 2.713,
+          "commit": 2.212
+         },
+         "transfers": 375
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 112.2,
+         "median_ms": 3.232,
+         "p95_ms": 30.341,
+         "parts_ms": {
+          "work": 1.501,
+          "prepare": 3.223,
+          "log": 1.811,
+          "commit": 2.378
+         },
+         "transfers": 460
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 786.6,
+         "median_ms": 1.748,
+         "p95_ms": 3.14,
+         "parts_ms": {
+          "work": 1.552,
+          "commit": 0.99
+         },
+         "transfers": 3156
+        },
+        "two_db_tpc_log": {
+         "per_second": 224.2,
+         "median_ms": 5.287,
+         "p95_ms": 17.808,
+         "parts_ms": {
+          "work": 1.37,
+          "prepare": 3.162,
+          "log": 2.698,
+          "commit": 1.685
+         },
+         "transfers": 899
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 354.8,
+         "median_ms": 3.495,
+         "p95_ms": 10.009,
+         "parts_ms": {
+          "work": 1.26,
+          "prepare": 1.971,
+          "log": 1.173,
+          "commit": 1.224
+         },
+         "transfers": 1423
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1346.5,
+         "median_ms": 1.999,
+         "p95_ms": 4.035,
+         "parts_ms": {
+          "work": 1.735,
+          "commit": 1.234
+         },
+         "transfers": 5387
+        },
+        "two_db_tpc_log": {
+         "per_second": 458.1,
+         "median_ms": 6.578,
+         "p95_ms": 18.854,
+         "parts_ms": {
+          "work": 1.41,
+          "prepare": 2.531,
+          "log": 3.036,
+          "commit": 1.751
+         },
+         "transfers": 1834
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 427.6,
+         "median_ms": 4.952,
+         "p95_ms": 20.156,
+         "parts_ms": {
+          "work": 1.695,
+          "prepare": 2.785,
+          "log": 2.726,
+          "commit": 2.135
+         },
+         "transfers": 1717
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1098.5,
+         "median_ms": 3.217,
+         "p95_ms": 13.219,
+         "parts_ms": {
+          "work": 3.649,
+          "commit": 3.586
+         },
+         "transfers": 4650
+        },
+        "two_db_tpc_log": {
+         "per_second": 396.0,
+         "median_ms": 10.794,
+         "p95_ms": 44.915,
+         "parts_ms": {
+          "work": 2.433,
+          "prepare": 5.598,
+          "log": 7.931,
+          "commit": 4.224
+         },
+         "transfers": 1590
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 607.2,
+         "median_ms": 7.989,
+         "p95_ms": 25.361,
+         "parts_ms": {
+          "work": 2.594,
+          "prepare": 3.888,
+          "log": 3.73,
+          "commit": 3.011
+         },
+         "transfers": 2485
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 314.4,
+         "median_ms": 2.205,
+         "p95_ms": 6.283,
+         "parts_ms": {
+          "work": 1.806,
+          "commit": 1.368
+         },
+         "transfers": 1301
+        },
+        "two_db_tpc_log": {
+         "per_second": 76.4,
+         "median_ms": 6.686,
+         "p95_ms": 36.92,
+         "parts_ms": {
+          "work": 1.688,
+          "prepare": 5.543,
+          "log": 3.617,
+          "commit": 2.244
+         },
+         "transfers": 306
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 141.4,
+         "median_ms": 4.931,
+         "p95_ms": 11.559,
+         "parts_ms": {
+          "work": 1.544,
+          "prepare": 1.91,
+          "log": 2.36,
+          "commit": 1.257
+         },
+         "transfers": 566
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 187.4,
+         "median_ms": 3.811,
+         "p95_ms": 9.454,
+         "parts_ms": {
+          "work": 1.513,
+          "prepare": 1.505,
+          "log": 1.207,
+          "commit": 1.105
+         },
+         "transfers": 751
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 35.0,
+         "median_ms": 19.493,
+         "p95_ms": 77.748,
+         "parts_ms": {
+          "work": 18.556,
+          "commit": 9.975
+         },
+         "transfers": 141
+        },
+        "two_db_tpc_log": {
+         "per_second": 11.5,
+         "median_ms": 53.369,
+         "p95_ms": 236.951,
+         "parts_ms": {
+          "work": 15.715,
+          "prepare": 32.685,
+          "log": 21.807,
+          "commit": 17.035
+         },
+         "transfers": 46
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 20.2,
+         "median_ms": 39.895,
+         "p95_ms": 117.31,
+         "parts_ms": {
+          "work": 15.624,
+          "prepare": 7.958,
+          "log": 22.241,
+          "commit": 3.486
+         },
+         "transfers": 84
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 15.2,
+         "median_ms": 30.428,
+         "p95_ms": 222.094,
+         "parts_ms": {
+          "work": 17.073,
+          "prepare": 16.092,
+          "log": 14.894,
+          "commit": 17.448
+         },
+         "transfers": 62
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 19.9,
+         "median_ms": 44.292,
+         "p95_ms": 68.231,
+         "parts_ms": {
+          "work": 36.365,
+          "commit": 13.884
+         },
+         "transfers": 80
+        },
+        "two_db_tpc_log": {
+         "per_second": 6.0,
+         "median_ms": 111.097,
+         "p95_ms": 421.994,
+         "parts_ms": {
+          "work": 38.907,
+          "prepare": 44.2,
+          "log": 73.252,
+          "commit": 15.602
+         },
+         "transfers": 26
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 5.7,
+         "median_ms": 103.803,
+         "p95_ms": 430.336,
+         "parts_ms": {
+          "work": 40.894,
+          "prepare": 47.843,
+          "log": 62.584,
+          "commit": 24.509
+         },
+         "transfers": 23
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 9.9,
+         "median_ms": 69.435,
+         "p95_ms": 278.385,
+         "parts_ms": {
+          "work": 32.823,
+          "prepare": 30.692,
+          "log": 27.565,
+          "commit": 8.915
+         },
+         "transfers": 41
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 10.2,
+         "median_ms": 85.332,
+         "p95_ms": 171.981,
+         "parts_ms": {
+          "work": 64.511,
+          "commit": 33.417
+         },
+         "transfers": 42
+        },
+        "two_db_tpc_log": {
+         "per_second": 4.2,
+         "median_ms": 197.54,
+         "p95_ms": 345.259,
+         "parts_ms": {
+          "work": 63.104,
+          "prepare": 53.582,
+          "log": 97.304,
+          "commit": 24.711
+         },
+         "transfers": 17
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 4.7,
+         "median_ms": 180.817,
+         "p95_ms": 398.127,
+         "parts_ms": {
+          "work": 72.272,
+          "prepare": 24.387,
+          "log": 102.37,
+          "commit": 15.005
+         },
+         "transfers": 20
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 5.2,
+         "median_ms": 171.63,
+         "p95_ms": 283.171,
+         "parts_ms": {
+          "work": 69.356,
+          "prepare": 48.729,
+          "log": 44.353,
+          "commit": 24.834
+         },
+         "transfers": 22
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.3009
+      },
+      {
+       "transfers": 50,
+       "seconds": 1.3217
+      },
+      {
+       "transfers": 100,
+       "seconds": 2.1053
+      },
+      {
+       "transfers": 200,
+       "seconds": 3.536
+      },
+      {
+       "transfers": 400,
+       "seconds": 9.217
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "firebird": "4.0.7",
+   "cpus": 4,
+   "quick": false,
+   "transfers": {
+    "seconds": 3,
+    "rounds": 3
+   },
+   "variants": {
+    "seconds": 2,
+    "rounds": 2
+   },
+   "drivers": [
+    {
+     "driver": "pyfirebirdsql",
+     "version": "1.5.1",
+     "runtime": "Python 3.12.16",
+     "server": "4.0.7",
+     "transfers": {
+      "one_db": {
+       "per_second": 1314.5,
+       "median_ms": 0.725,
+       "p95_ms": 0.978,
+       "parts_ms": {
+        "work": 0.505,
+        "commit": 0.253
+       },
+       "transfers": 11723
+      },
+      "one_db_tpc": {
+       "per_second": 736.7,
+       "median_ms": 1.302,
+       "p95_ms": 1.619,
+       "parts_ms": {
+        "work": 0.533,
+        "prepare": 0.461,
+        "commit": 0.359
+       },
+       "transfers": 6592
+      },
+      "two_db": {
+       "per_second": 786.4,
+       "median_ms": 1.218,
+       "p95_ms": 1.516,
+       "parts_ms": {
+        "work": 0.755,
+        "commit": 0.502
+       },
+       "transfers": 7092
+      },
+      "two_db_tpc": {
+       "per_second": 394.4,
+       "median_ms": 2.469,
+       "p95_ms": 2.912,
+       "parts_ms": {
+        "work": 0.82,
+        "prepare": 0.934,
+        "commit": 0.771
+       },
+       "transfers": 3547
+      },
+      "two_db_tpc_log": {
+       "per_second": 272.8,
+       "median_ms": 3.62,
+       "p95_ms": 4.205,
+       "parts_ms": {
+        "work": 0.79,
+        "prepare": 0.942,
+        "log": 1.19,
+        "commit": 0.769
+       },
+       "transfers": 2431
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 323.0,
+       "median_ms": 3.038,
+       "p95_ms": 3.5,
+       "parts_ms": {
+        "work": 0.802,
+        "prepare": 0.598,
+        "log": 1.196,
+        "commit": 0.504
+       },
+       "transfers": 2892
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 320.8,
+       "median_ms": 3.057,
+       "p95_ms": 3.531,
+       "parts_ms": {
+        "work": 0.813,
+        "prepare": 0.928,
+        "log": 0.621,
+        "commit": 0.754
+       },
+       "transfers": 2876
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 395.2,
+       "median_ms": 2.454,
+       "p95_ms": 2.859,
+       "parts_ms": {
+        "work": 0.815,
+        "prepare": 0.585,
+        "log": 0.621,
+        "commit": 0.494
+       },
+       "transfers": 3560
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 804.3,
+         "median_ms": 1.194,
+         "p95_ms": 1.636,
+         "parts_ms": {
+          "work": 0.739,
+          "commit": 0.492
+         },
+         "transfers": 3218
+        },
+        "two_db_tpc_log": {
+         "per_second": 277.0,
+         "median_ms": 3.545,
+         "p95_ms": 4.051,
+         "parts_ms": {
+          "work": 0.781,
+          "prepare": 0.911,
+          "log": 1.164,
+          "commit": 0.741
+         },
+         "transfers": 1109
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 400.9,
+         "median_ms": 2.414,
+         "p95_ms": 2.913,
+         "parts_ms": {
+          "work": 0.806,
+          "prepare": 0.575,
+          "log": 0.612,
+          "commit": 0.486
+         },
+         "transfers": 1605
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1469.4,
+         "median_ms": 1.321,
+         "p95_ms": 1.706,
+         "parts_ms": {
+          "work": 0.833,
+          "commit": 0.513
+         },
+         "transfers": 5880
+        },
+        "two_db_tpc_log": {
+         "per_second": 521.9,
+         "median_ms": 3.755,
+         "p95_ms": 4.363,
+         "parts_ms": {
+          "work": 0.852,
+          "prepare": 0.897,
+          "log": 1.3,
+          "commit": 0.767
+         },
+         "transfers": 2090
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 753.0,
+         "median_ms": 2.558,
+         "p95_ms": 3.173,
+         "parts_ms": {
+          "work": 0.883,
+          "prepare": 0.563,
+          "log": 0.69,
+          "commit": 0.502
+         },
+         "transfers": 3016
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 2443.5,
+         "median_ms": 1.558,
+         "p95_ms": 2.18,
+         "parts_ms": {
+          "work": 1.095,
+          "commit": 0.526
+         },
+         "transfers": 9778
+        },
+        "two_db_tpc_log": {
+         "per_second": 892.1,
+         "median_ms": 4.36,
+         "p95_ms": 5.282,
+         "parts_ms": {
+          "work": 1.094,
+          "prepare": 0.898,
+          "log": 1.637,
+          "commit": 0.838
+         },
+         "transfers": 3572
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1153.4,
+         "median_ms": 3.347,
+         "p95_ms": 4.289,
+         "parts_ms": {
+          "work": 1.222,
+          "prepare": 0.663,
+          "log": 0.926,
+          "commit": 0.635
+         },
+         "transfers": 4620
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 2838.8,
+         "median_ms": 2.675,
+         "p95_ms": 4.01,
+         "parts_ms": {
+          "work": 1.934,
+          "commit": 0.864
+         },
+         "transfers": 11362
+        },
+        "two_db_tpc_log": {
+         "per_second": 1098.9,
+         "median_ms": 7.103,
+         "p95_ms": 8.993,
+         "parts_ms": {
+          "work": 1.884,
+          "prepare": 1.237,
+          "log": 2.907,
+          "commit": 1.232
+         },
+         "transfers": 4400
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1310.4,
+         "median_ms": 5.882,
+         "p95_ms": 8.245,
+         "parts_ms": {
+          "work": 2.216,
+          "prepare": 1.088,
+          "log": 1.693,
+          "commit": 1.077
+         },
+         "transfers": 5253
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 611.2,
+         "median_ms": 1.572,
+         "p95_ms": 2.025,
+         "parts_ms": {
+          "work": 0.999,
+          "commit": 0.624
+         },
+         "transfers": 2446
+        },
+        "two_db_tpc_log": {
+         "per_second": 220.3,
+         "median_ms": 4.47,
+         "p95_ms": 5.043,
+         "parts_ms": {
+          "work": 1.042,
+          "prepare": 1.037,
+          "log": 1.565,
+          "commit": 0.881
+         },
+         "transfers": 883
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 260.4,
+         "median_ms": 3.757,
+         "p95_ms": 4.301,
+         "parts_ms": {
+          "work": 1.052,
+          "prepare": 0.653,
+          "log": 1.557,
+          "commit": 0.564
+         },
+         "transfers": 1042
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 321.7,
+         "median_ms": 3.013,
+         "p95_ms": 3.584,
+         "parts_ms": {
+          "work": 1.059,
+          "prepare": 0.651,
+          "log": 0.819,
+          "commit": 0.564
+         },
+         "transfers": 1288
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 68.1,
+         "median_ms": 14.481,
+         "p95_ms": 15.535,
+         "parts_ms": {
+          "work": 9.678,
+          "commit": 4.984
+         },
+         "transfers": 273
+        },
+        "two_db_tpc_log": {
+         "per_second": 28.6,
+         "median_ms": 34.823,
+         "p95_ms": 36.141,
+         "parts_ms": {
+          "work": 9.689,
+          "prepare": 5.387,
+          "log": 14.604,
+          "commit": 5.23
+         },
+         "transfers": 116
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 33.6,
+         "median_ms": 29.586,
+         "p95_ms": 30.913,
+         "parts_ms": {
+          "work": 9.681,
+          "prepare": 2.784,
+          "log": 14.546,
+          "commit": 2.711
+         },
+         "transfers": 136
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 44.1,
+         "median_ms": 22.39,
+         "p95_ms": 23.671,
+         "parts_ms": {
+          "work": 9.728,
+          "prepare": 2.807,
+          "log": 7.318,
+          "commit": 2.704
+         },
+         "transfers": 178
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 28.9,
+         "median_ms": 34.601,
+         "p95_ms": 35.77,
+         "parts_ms": {
+          "work": 22.94,
+          "commit": 11.651
+         },
+         "transfers": 116
+        },
+        "two_db_tpc_log": {
+         "per_second": 12.2,
+         "median_ms": 81.79,
+         "p95_ms": 83.308,
+         "parts_ms": {
+          "work": 23.183,
+          "prepare": 12.069,
+          "log": 34.508,
+          "commit": 11.965
+         },
+         "transfers": 50
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 14.3,
+         "median_ms": 69.697,
+         "p95_ms": 71.292,
+         "parts_ms": {
+          "work": 23.12,
+          "prepare": 6.027,
+          "log": 34.629,
+          "commit": 5.932
+         },
+         "transfers": 58
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 19.0,
+         "median_ms": 52.217,
+         "p95_ms": 53.47,
+         "parts_ms": {
+          "work": 23.029,
+          "prepare": 5.98,
+          "log": 17.237,
+          "commit": 5.936
+         },
+         "transfers": 78
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 15.3,
+         "median_ms": 65.481,
+         "p95_ms": 66.415,
+         "parts_ms": {
+          "work": 43.43,
+          "commit": 21.948
+         },
+         "transfers": 62
+        },
+        "two_db_tpc_log": {
+         "per_second": 6.5,
+         "median_ms": 153.582,
+         "p95_ms": 154.916,
+         "parts_ms": {
+          "work": 43.639,
+          "prepare": 22.387,
+          "log": 65.164,
+          "commit": 22.17
+         },
+         "transfers": 28
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 7.6,
+         "median_ms": 131.428,
+         "p95_ms": 132.563,
+         "parts_ms": {
+          "work": 43.447,
+          "prepare": 11.198,
+          "log": 65.519,
+          "commit": 11.09
+         },
+         "transfers": 32
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 10.0,
+         "median_ms": 98.379,
+         "p95_ms": 100.187,
+         "parts_ms": {
+          "work": 43.524,
+          "prepare": 11.272,
+          "log": 32.642,
+          "commit": 11.063
+         },
+         "transfers": 42
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.0746
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.5533
+      },
+      {
+       "transfers": 100,
+       "seconds": 1.8206
+      },
+      {
+       "transfers": 200,
+       "seconds": 6.5723
+      },
+      {
+       "transfers": 400,
+       "seconds": 24.9782
+      }
+     ]
+    },
+    {
+     "driver": "Jaybird",
+     "version": "6.0.7",
+     "runtime": "Java 21.0.13.1",
+     "server": "4.0.7",
+     "transfers": {
+      "one_db": {
+       "per_second": 1430.3,
+       "median_ms": 0.699,
+       "p95_ms": 0.807,
+       "parts_ms": {
+        "work": 0.484,
+        "commit": 0.208
+       },
+       "transfers": 12989
+      },
+      "one_db_tpc": {
+       "per_second": 832.5,
+       "median_ms": 1.211,
+       "p95_ms": 1.319,
+       "parts_ms": {
+        "work": 0.495,
+        "prepare": 0.393,
+        "commit": 0.312
+       },
+       "transfers": 7494
+      },
+      "two_db": {
+       "per_second": 908.6,
+       "median_ms": 1.097,
+       "p95_ms": 1.198,
+       "parts_ms": {
+        "work": 0.675,
+        "commit": 0.422
+       },
+       "transfers": 8182
+      },
+      "two_db_tpc": {
+       "per_second": 460.7,
+       "median_ms": 2.169,
+       "p95_ms": 2.314,
+       "parts_ms": {
+        "work": 0.692,
+        "prepare": 0.805,
+        "commit": 0.67
+       },
+       "transfers": 4149
+      },
+      "two_db_tpc_log": {
+       "per_second": 314.9,
+       "median_ms": 3.181,
+       "p95_ms": 3.383,
+       "parts_ms": {
+        "work": 0.684,
+        "prepare": 0.807,
+        "log": 1.018,
+        "commit": 0.663
+       },
+       "transfers": 2835
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 392.4,
+       "median_ms": 2.542,
+       "p95_ms": 2.727,
+       "parts_ms": {
+        "work": 0.693,
+        "prepare": 0.459,
+        "log": 1.017,
+        "commit": 0.389
+       },
+       "transfers": 3517
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 370.9,
+       "median_ms": 2.687,
+       "p95_ms": 2.882,
+       "parts_ms": {
+        "work": 0.687,
+        "prepare": 0.806,
+        "log": 0.543,
+        "commit": 0.661
+       },
+       "transfers": 3335
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 479.5,
+       "median_ms": 2.063,
+       "p95_ms": 2.242,
+       "parts_ms": {
+        "work": 0.702,
+        "prepare": 0.456,
+        "log": 0.536,
+        "commit": 0.389
+       },
+       "transfers": 4315
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 890.8,
+         "median_ms": 1.116,
+         "p95_ms": 1.25,
+         "parts_ms": {
+          "work": 0.695,
+          "commit": 0.424
+         },
+         "transfers": 3564
+        },
+        "two_db_tpc_log": {
+         "per_second": 311.7,
+         "median_ms": 3.22,
+         "p95_ms": 3.437,
+         "parts_ms": {
+          "work": 0.695,
+          "prepare": 0.818,
+          "log": 1.028,
+          "commit": 0.664
+         },
+         "transfers": 1247
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 471.8,
+         "median_ms": 2.098,
+         "p95_ms": 2.284,
+         "parts_ms": {
+          "work": 0.711,
+          "prepare": 0.465,
+          "log": 0.543,
+          "commit": 0.395
+         },
+         "transfers": 1889
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1779.8,
+         "median_ms": 1.114,
+         "p95_ms": 1.329,
+         "parts_ms": {
+          "work": 0.718,
+          "commit": 0.402
+         },
+         "transfers": 7121
+        },
+        "two_db_tpc_log": {
+         "per_second": 616.4,
+         "median_ms": 3.219,
+         "p95_ms": 3.583,
+         "parts_ms": {
+          "work": 0.687,
+          "prepare": 0.8,
+          "log": 1.067,
+          "commit": 0.686
+         },
+         "transfers": 2468
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 950.7,
+         "median_ms": 2.069,
+         "p95_ms": 2.384,
+         "parts_ms": {
+          "work": 0.713,
+          "prepare": 0.425,
+          "log": 0.571,
+          "commit": 0.391
+         },
+         "transfers": 3806
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 3565.8,
+         "median_ms": 1.09,
+         "p95_ms": 1.422,
+         "parts_ms": {
+          "work": 0.762,
+          "commit": 0.357
+         },
+         "transfers": 14265
+        },
+        "two_db_tpc_log": {
+         "per_second": 1229.9,
+         "median_ms": 3.172,
+         "p95_ms": 3.906,
+         "parts_ms": {
+          "work": 0.734,
+          "prepare": 0.709,
+          "log": 1.131,
+          "commit": 0.676
+         },
+         "transfers": 4925
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1709.5,
+         "median_ms": 2.263,
+         "p95_ms": 2.932,
+         "parts_ms": {
+          "work": 0.821,
+          "prepare": 0.428,
+          "log": 0.655,
+          "commit": 0.432
+         },
+         "transfers": 6846
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 4607.4,
+         "median_ms": 1.672,
+         "p95_ms": 2.353,
+         "parts_ms": {
+          "work": 1.205,
+          "commit": 0.529
+         },
+         "transfers": 18435
+        },
+        "two_db_tpc_log": {
+         "per_second": 1623.8,
+         "median_ms": 4.71,
+         "p95_ms": 6.724,
+         "parts_ms": {
+          "work": 1.17,
+          "prepare": 0.898,
+          "log": 1.939,
+          "commit": 0.916
+         },
+         "transfers": 6500
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1887.8,
+         "median_ms": 4.017,
+         "p95_ms": 5.753,
+         "parts_ms": {
+          "work": 1.263,
+          "prepare": 0.833,
+          "log": 1.279,
+          "commit": 0.857
+         },
+         "transfers": 7565
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 611.4,
+         "median_ms": 1.618,
+         "p95_ms": 1.809,
+         "parts_ms": {
+          "work": 1.069,
+          "commit": 0.563
+         },
+         "transfers": 2447
+        },
+        "two_db_tpc_log": {
+         "per_second": 228.9,
+         "median_ms": 4.353,
+         "p95_ms": 4.758,
+         "parts_ms": {
+          "work": 1.065,
+          "prepare": 0.951,
+          "log": 1.541,
+          "commit": 0.808
+         },
+         "transfers": 917
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 276.0,
+         "median_ms": 3.596,
+         "p95_ms": 3.892,
+         "parts_ms": {
+          "work": 1.075,
+          "prepare": 0.546,
+          "log": 1.517,
+          "commit": 0.48
+         },
+         "transfers": 1105
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 345.2,
+         "median_ms": 2.854,
+         "p95_ms": 3.133,
+         "parts_ms": {
+          "work": 1.083,
+          "prepare": 0.545,
+          "log": 0.785,
+          "commit": 0.478
+         },
+         "transfers": 1383
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 51.8,
+         "median_ms": 19.26,
+         "p95_ms": 20.146,
+         "parts_ms": {
+          "work": 14.313,
+          "commit": 5.003
+         },
+         "transfers": 208
+        },
+        "two_db_tpc_log": {
+         "per_second": 22.7,
+         "median_ms": 43.965,
+         "p95_ms": 45.662,
+         "parts_ms": {
+          "work": 14.391,
+          "prepare": 5.427,
+          "log": 19.053,
+          "commit": 5.231
+         },
+         "transfers": 92
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 25.6,
+         "median_ms": 39.065,
+         "p95_ms": 40.39,
+         "parts_ms": {
+          "work": 14.377,
+          "prepare": 2.739,
+          "log": 19.317,
+          "commit": 2.671
+         },
+         "transfers": 104
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 34.0,
+         "median_ms": 29.244,
+         "p95_ms": 30.234,
+         "parts_ms": {
+          "work": 14.273,
+          "prepare": 2.748,
+          "log": 9.605,
+          "commit": 2.639
+         },
+         "transfers": 138
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 21.7,
+         "median_ms": 46.221,
+         "p95_ms": 47.376,
+         "parts_ms": {
+          "work": 34.289,
+          "commit": 11.806
+         },
+         "transfers": 88
+        },
+        "two_db_tpc_log": {
+         "per_second": 9.6,
+         "median_ms": 104.521,
+         "p95_ms": 105.735,
+         "parts_ms": {
+          "work": 34.303,
+          "prepare": 11.923,
+          "log": 46.084,
+          "commit": 11.882
+         },
+         "transfers": 40
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 10.8,
+         "median_ms": 92.456,
+         "p95_ms": 93.527,
+         "parts_ms": {
+          "work": 34.3,
+          "prepare": 5.94,
+          "log": 45.998,
+          "commit": 5.918
+         },
+         "transfers": 44
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 14.3,
+         "median_ms": 69.143,
+         "p95_ms": 70.431,
+         "parts_ms": {
+          "work": 34.287,
+          "prepare": 5.949,
+          "log": 22.978,
+          "commit": 5.888
+         },
+         "transfers": 58
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 11.5,
+         "median_ms": 87.101,
+         "p95_ms": 88.468,
+         "parts_ms": {
+          "work": 65.133,
+          "commit": 21.966
+         },
+         "transfers": 46
+        },
+        "two_db_tpc_log": {
+         "per_second": 5.1,
+         "median_ms": 197.734,
+         "p95_ms": 198.885,
+         "parts_ms": {
+          "work": 65.295,
+          "prepare": 22.343,
+          "log": 87.233,
+          "commit": 22.411
+         },
+         "transfers": 22
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 5.7,
+         "median_ms": 174.544,
+         "p95_ms": 176.514,
+         "parts_ms": {
+          "work": 65.099,
+          "prepare": 11.148,
+          "log": 87.225,
+          "commit": 11.152
+         },
+         "transfers": 24
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 7.5,
+         "median_ms": 131.166,
+         "p95_ms": 132.599,
+         "parts_ms": {
+          "work": 65.214,
+          "prepare": 11.174,
+          "log": 43.476,
+          "commit": 11.136
+         },
+         "transfers": 32
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.227
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.8938
+      },
+      {
+       "transfers": 100,
+       "seconds": 1.6211
+      },
+      {
+       "transfers": 200,
+       "seconds": 3.0696
+      },
+      {
+       "transfers": 400,
+       "seconds": 5.9631
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "firebird": "5.0.4",
+   "cpus": 4,
+   "quick": false,
+   "transfers": {
+    "seconds": 3,
+    "rounds": 3
+   },
+   "variants": {
+    "seconds": 2,
+    "rounds": 2
+   },
+   "drivers": [
+    {
+     "driver": "pyfirebirdsql",
+     "version": "1.5.1",
+     "runtime": "Python 3.12.16",
+     "server": "5.0.4",
+     "transfers": {
+      "one_db": {
+       "per_second": 1365.9,
+       "median_ms": 0.694,
+       "p95_ms": 0.934,
+       "parts_ms": {
+        "work": 0.485,
+        "commit": 0.238
+       },
+       "transfers": 12282
+      },
+      "one_db_tpc": {
+       "per_second": 777.0,
+       "median_ms": 1.239,
+       "p95_ms": 1.499,
+       "parts_ms": {
+        "work": 0.511,
+        "prepare": 0.428,
+        "commit": 0.335
+       },
+       "transfers": 6997
+      },
+      "two_db": {
+       "per_second": 821.0,
+       "median_ms": 1.172,
+       "p95_ms": 1.43,
+       "parts_ms": {
+        "work": 0.729,
+        "commit": 0.475
+       },
+       "transfers": 7398
+      },
+      "two_db_tpc": {
+       "per_second": 415.5,
+       "median_ms": 2.36,
+       "p95_ms": 2.682,
+       "parts_ms": {
+        "work": 0.792,
+        "prepare": 0.873,
+        "commit": 0.725
+       },
+       "transfers": 3745
+      },
+      "two_db_tpc_log": {
+       "per_second": 285.4,
+       "median_ms": 3.45,
+       "p95_ms": 3.85,
+       "parts_ms": {
+        "work": 0.767,
+        "prepare": 0.876,
+        "log": 1.133,
+        "commit": 0.718
+       },
+       "transfers": 2568
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 336.4,
+       "median_ms": 2.899,
+       "p95_ms": 3.271,
+       "parts_ms": {
+        "work": 0.774,
+        "prepare": 0.563,
+        "log": 1.139,
+        "commit": 0.476
+       },
+       "transfers": 3038
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 333.6,
+       "median_ms": 2.934,
+       "p95_ms": 3.347,
+       "parts_ms": {
+        "work": 0.794,
+        "prepare": 0.877,
+        "log": 0.593,
+        "commit": 0.717
+       },
+       "transfers": 3008
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 409.4,
+       "median_ms": 2.369,
+       "p95_ms": 2.782,
+       "parts_ms": {
+        "work": 0.796,
+        "prepare": 0.561,
+        "log": 0.595,
+        "commit": 0.476
+       },
+       "transfers": 3685
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 826.2,
+         "median_ms": 1.159,
+         "p95_ms": 1.603,
+         "parts_ms": {
+          "work": 0.722,
+          "commit": 0.475
+         },
+         "transfers": 3306
+        },
+        "two_db_tpc_log": {
+         "per_second": 286.4,
+         "median_ms": 3.427,
+         "p95_ms": 3.913,
+         "parts_ms": {
+          "work": 0.766,
+          "prepare": 0.872,
+          "log": 1.125,
+          "commit": 0.715
+         },
+         "transfers": 1147
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 412.0,
+         "median_ms": 2.349,
+         "p95_ms": 2.832,
+         "parts_ms": {
+          "work": 0.79,
+          "prepare": 0.557,
+          "log": 0.591,
+          "commit": 0.474
+         },
+         "transfers": 1650
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1488.2,
+         "median_ms": 1.307,
+         "p95_ms": 1.688,
+         "parts_ms": {
+          "work": 0.82,
+          "commit": 0.509
+         },
+         "transfers": 5955
+        },
+        "two_db_tpc_log": {
+         "per_second": 535.2,
+         "median_ms": 3.681,
+         "p95_ms": 4.218,
+         "parts_ms": {
+          "work": 0.838,
+          "prepare": 0.883,
+          "log": 1.25,
+          "commit": 0.75
+         },
+         "transfers": 2142
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 766.9,
+         "median_ms": 2.521,
+         "p95_ms": 3.127,
+         "parts_ms": {
+          "work": 0.867,
+          "prepare": 0.559,
+          "log": 0.669,
+          "commit": 0.496
+         },
+         "transfers": 3071
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 2481.4,
+         "median_ms": 1.536,
+         "p95_ms": 2.161,
+         "parts_ms": {
+          "work": 1.086,
+          "commit": 0.509
+         },
+         "transfers": 9928
+        },
+        "two_db_tpc_log": {
+         "per_second": 922.4,
+         "median_ms": 4.224,
+         "p95_ms": 5.202,
+         "parts_ms": {
+          "work": 1.078,
+          "prepare": 0.854,
+          "log": 1.59,
+          "commit": 0.797
+         },
+         "transfers": 3693
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1179.0,
+         "median_ms": 3.27,
+         "p95_ms": 4.27,
+         "parts_ms": {
+          "work": 1.205,
+          "prepare": 0.642,
+          "log": 0.904,
+          "commit": 0.621
+         },
+         "transfers": 4722
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 2894.9,
+         "median_ms": 2.639,
+         "p95_ms": 3.813,
+         "parts_ms": {
+          "work": 1.901,
+          "commit": 0.843
+         },
+         "transfers": 11586
+        },
+        "two_db_tpc_log": {
+         "per_second": 1122.1,
+         "median_ms": 6.963,
+         "p95_ms": 8.663,
+         "parts_ms": {
+          "work": 1.852,
+          "prepare": 1.217,
+          "log": 2.828,
+          "commit": 1.211
+         },
+         "transfers": 4494
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1338.3,
+         "median_ms": 5.771,
+         "p95_ms": 7.964,
+         "parts_ms": {
+          "work": 2.174,
+          "prepare": 1.064,
+          "log": 1.662,
+          "commit": 1.05
+         },
+         "transfers": 5362
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 628.3,
+         "median_ms": 1.538,
+         "p95_ms": 1.975,
+         "parts_ms": {
+          "work": 0.969,
+          "commit": 0.61
+         },
+         "transfers": 2515
+        },
+        "two_db_tpc_log": {
+         "per_second": 227.3,
+         "median_ms": 4.307,
+         "p95_ms": 4.855,
+         "parts_ms": {
+          "work": 1.015,
+          "prepare": 1.004,
+          "log": 1.512,
+          "commit": 0.855
+         },
+         "transfers": 910
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 269.0,
+         "median_ms": 3.632,
+         "p95_ms": 4.127,
+         "parts_ms": {
+          "work": 1.019,
+          "prepare": 0.629,
+          "log": 1.51,
+          "commit": 0.546
+         },
+         "transfers": 1077
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 331.6,
+         "median_ms": 2.909,
+         "p95_ms": 3.418,
+         "parts_ms": {
+          "work": 1.036,
+          "prepare": 0.627,
+          "log": 0.79,
+          "commit": 0.547
+         },
+         "transfers": 1328
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 67.5,
+         "median_ms": 14.689,
+         "p95_ms": 15.653,
+         "parts_ms": {
+          "work": 9.754,
+          "commit": 5.052
+         },
+         "transfers": 271
+        },
+        "two_db_tpc_log": {
+         "per_second": 28.3,
+         "median_ms": 35.031,
+         "p95_ms": 36.999,
+         "parts_ms": {
+          "work": 9.854,
+          "prepare": 5.453,
+          "log": 14.721,
+          "commit": 5.267
+         },
+         "transfers": 115
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 33.6,
+         "median_ms": 29.708,
+         "p95_ms": 30.555,
+         "parts_ms": {
+          "work": 9.78,
+          "prepare": 2.802,
+          "log": 14.498,
+          "commit": 2.679
+         },
+         "transfers": 136
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 44.1,
+         "median_ms": 22.431,
+         "p95_ms": 23.474,
+         "parts_ms": {
+          "work": 9.717,
+          "prepare": 2.775,
+          "log": 7.363,
+          "commit": 2.704
+         },
+         "transfers": 178
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 28.8,
+         "median_ms": 34.747,
+         "p95_ms": 35.799,
+         "parts_ms": {
+          "work": 23.041,
+          "commit": 11.706
+         },
+         "transfers": 116
+        },
+        "two_db_tpc_log": {
+         "per_second": 12.2,
+         "median_ms": 81.618,
+         "p95_ms": 83.245,
+         "parts_ms": {
+          "work": 23.103,
+          "prepare": 12.05,
+          "log": 34.628,
+          "commit": 11.907
+         },
+         "transfers": 50
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 14.4,
+         "median_ms": 69.667,
+         "p95_ms": 70.88,
+         "parts_ms": {
+          "work": 23.123,
+          "prepare": 5.945,
+          "log": 34.532,
+          "commit": 5.955
+         },
+         "transfers": 58
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 19.0,
+         "median_ms": 52.346,
+         "p95_ms": 53.544,
+         "parts_ms": {
+          "work": 23.119,
+          "prepare": 5.976,
+          "log": 17.225,
+          "commit": 5.974
+         },
+         "transfers": 78
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 15.3,
+         "median_ms": 65.533,
+         "p95_ms": 66.347,
+         "parts_ms": {
+          "work": 43.526,
+          "commit": 21.968
+         },
+         "transfers": 62
+        },
+        "two_db_tpc_log": {
+         "per_second": 6.5,
+         "median_ms": 154.229,
+         "p95_ms": 155.432,
+         "parts_ms": {
+          "work": 43.803,
+          "prepare": 22.479,
+          "log": 65.407,
+          "commit": 22.386
+         },
+         "transfers": 26
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 7.6,
+         "median_ms": 131.645,
+         "p95_ms": 132.274,
+         "parts_ms": {
+          "work": 43.517,
+          "prepare": 11.246,
+          "log": 65.539,
+          "commit": 11.127
+         },
+         "transfers": 32
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 10.0,
+         "median_ms": 98.577,
+         "p95_ms": 99.109,
+         "parts_ms": {
+          "work": 43.494,
+          "prepare": 11.195,
+          "log": 32.809,
+          "commit": 11.07
+         },
+         "transfers": 42
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.0749
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.5461
+      },
+      {
+       "transfers": 100,
+       "seconds": 1.779
+      },
+      {
+       "transfers": 200,
+       "seconds": 6.4279
+      },
+      {
+       "transfers": 400,
+       "seconds": 24.465
+      }
+     ]
+    },
+    {
+     "driver": "Jaybird",
+     "version": "6.0.7",
+     "runtime": "Java 21.0.13.1",
+     "server": "5.0.4",
+     "transfers": {
+      "one_db": {
+       "per_second": 1502.5,
+       "median_ms": 0.67,
+       "p95_ms": 0.77,
+       "parts_ms": {
+        "work": 0.465,
+        "commit": 0.199
+       },
+       "transfers": 13539
+      },
+      "one_db_tpc": {
+       "per_second": 865.4,
+       "median_ms": 1.166,
+       "p95_ms": 1.268,
+       "parts_ms": {
+        "work": 0.478,
+        "prepare": 0.376,
+        "commit": 0.3
+       },
+       "transfers": 7782
+      },
+      "two_db": {
+       "per_second": 934.8,
+       "median_ms": 1.062,
+       "p95_ms": 1.164,
+       "parts_ms": {
+        "work": 0.66,
+        "commit": 0.409
+       },
+       "transfers": 8399
+      },
+      "two_db_tpc": {
+       "per_second": 473.6,
+       "median_ms": 2.107,
+       "p95_ms": 2.244,
+       "parts_ms": {
+        "work": 0.679,
+        "prepare": 0.781,
+        "commit": 0.651
+       },
+       "transfers": 4256
+      },
+      "two_db_tpc_log": {
+       "per_second": 322.9,
+       "median_ms": 3.09,
+       "p95_ms": 3.269,
+       "parts_ms": {
+        "work": 0.67,
+        "prepare": 0.782,
+        "log": 0.996,
+        "commit": 0.646
+       },
+       "transfers": 2907
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 400.7,
+       "median_ms": 2.467,
+       "p95_ms": 2.651,
+       "parts_ms": {
+        "work": 0.679,
+        "prepare": 0.447,
+        "log": 0.988,
+        "commit": 0.378
+       },
+       "transfers": 3609
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 379.4,
+       "median_ms": 2.609,
+       "p95_ms": 2.794,
+       "parts_ms": {
+        "work": 0.678,
+        "prepare": 0.782,
+        "log": 0.522,
+        "commit": 0.645
+       },
+       "transfers": 3423
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 491.8,
+       "median_ms": 1.995,
+       "p95_ms": 2.158,
+       "parts_ms": {
+        "work": 0.687,
+        "prepare": 0.444,
+        "log": 0.514,
+        "commit": 0.379
+       },
+       "transfers": 4441
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 921.7,
+         "median_ms": 1.076,
+         "p95_ms": 1.21,
+         "parts_ms": {
+          "work": 0.672,
+          "commit": 0.41
+         },
+         "transfers": 3688
+        },
+        "two_db_tpc_log": {
+         "per_second": 319.6,
+         "median_ms": 3.114,
+         "p95_ms": 3.328,
+         "parts_ms": {
+          "work": 0.682,
+          "prepare": 0.792,
+          "log": 1.002,
+          "commit": 0.649
+         },
+         "transfers": 1279
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 484.4,
+         "median_ms": 2.031,
+         "p95_ms": 2.205,
+         "parts_ms": {
+          "work": 0.696,
+          "prepare": 0.453,
+          "log": 0.528,
+          "commit": 0.382
+         },
+         "transfers": 1940
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1790.8,
+         "median_ms": 1.1,
+         "p95_ms": 1.32,
+         "parts_ms": {
+          "work": 0.715,
+          "commit": 0.399
+         },
+         "transfers": 7164
+        },
+        "two_db_tpc_log": {
+         "per_second": 637.2,
+         "median_ms": 3.114,
+         "p95_ms": 3.474,
+         "parts_ms": {
+          "work": 0.672,
+          "prepare": 0.772,
+          "log": 1.031,
+          "commit": 0.661
+         },
+         "transfers": 2550
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 971.3,
+         "median_ms": 2.019,
+         "p95_ms": 2.335,
+         "parts_ms": {
+          "work": 0.693,
+          "prepare": 0.425,
+          "log": 0.551,
+          "commit": 0.385
+         },
+         "transfers": 3889
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 3558.4,
+         "median_ms": 1.087,
+         "p95_ms": 1.429,
+         "parts_ms": {
+          "work": 0.765,
+          "commit": 0.356
+         },
+         "transfers": 14240
+        },
+        "two_db_tpc_log": {
+         "per_second": 1243.1,
+         "median_ms": 3.128,
+         "p95_ms": 3.892,
+         "parts_ms": {
+          "work": 0.735,
+          "prepare": 0.711,
+          "log": 1.106,
+          "commit": 0.663
+         },
+         "transfers": 4977
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1731.6,
+         "median_ms": 2.231,
+         "p95_ms": 2.929,
+         "parts_ms": {
+          "work": 0.821,
+          "prepare": 0.425,
+          "log": 0.64,
+          "commit": 0.421
+         },
+         "transfers": 6932
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 4619.8,
+         "median_ms": 1.658,
+         "p95_ms": 2.369,
+         "parts_ms": {
+          "work": 1.197,
+          "commit": 0.532
+         },
+         "transfers": 18486
+        },
+        "two_db_tpc_log": {
+         "per_second": 1666.8,
+         "median_ms": 4.668,
+         "p95_ms": 5.847,
+         "parts_ms": {
+          "work": 1.124,
+          "prepare": 0.882,
+          "log": 1.883,
+          "commit": 0.907
+         },
+         "transfers": 6677
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1864.6,
+         "median_ms": 4.147,
+         "p95_ms": 5.831,
+         "parts_ms": {
+          "work": 1.202,
+          "prepare": 0.878,
+          "log": 1.305,
+          "commit": 0.9
+         },
+         "transfers": 7473
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 624.4,
+         "median_ms": 1.575,
+         "p95_ms": 1.795,
+         "parts_ms": {
+          "work": 1.045,
+          "commit": 0.553
+         },
+         "transfers": 2498
+        },
+        "two_db_tpc_log": {
+         "per_second": 234.3,
+         "median_ms": 4.232,
+         "p95_ms": 4.613,
+         "parts_ms": {
+          "work": 1.051,
+          "prepare": 0.923,
+          "log": 1.496,
+          "commit": 0.794
+         },
+         "transfers": 938
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 282.2,
+         "median_ms": 3.481,
+         "p95_ms": 3.814,
+         "parts_ms": {
+          "work": 1.064,
+          "prepare": 0.532,
+          "log": 1.473,
+          "commit": 0.471
+         },
+         "transfers": 1130
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 356.2,
+         "median_ms": 2.763,
+         "p95_ms": 3.06,
+         "parts_ms": {
+          "work": 1.049,
+          "prepare": 0.529,
+          "log": 0.755,
+          "commit": 0.469
+         },
+         "transfers": 1426
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 51.7,
+         "median_ms": 19.209,
+         "p95_ms": 20.433,
+         "parts_ms": {
+          "work": 14.322,
+          "commit": 5.002
+         },
+         "transfers": 208
+        },
+        "two_db_tpc_log": {
+         "per_second": 22.6,
+         "median_ms": 44.014,
+         "p95_ms": 45.695,
+         "parts_ms": {
+          "work": 14.328,
+          "prepare": 5.386,
+          "log": 19.206,
+          "commit": 5.251
+         },
+         "transfers": 92
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 25.8,
+         "median_ms": 38.558,
+         "p95_ms": 40.199,
+         "parts_ms": {
+          "work": 14.307,
+          "prepare": 2.746,
+          "log": 19.037,
+          "commit": 2.652
+         },
+         "transfers": 104
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 34.0,
+         "median_ms": 29.169,
+         "p95_ms": 30.459,
+         "parts_ms": {
+          "work": 14.375,
+          "prepare": 2.72,
+          "log": 9.557,
+          "commit": 2.633
+         },
+         "transfers": 138
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 21.6,
+         "median_ms": 46.342,
+         "p95_ms": 47.261,
+         "parts_ms": {
+          "work": 34.528,
+          "commit": 11.79
+         },
+         "transfers": 88
+        },
+        "two_db_tpc_log": {
+         "per_second": 9.6,
+         "median_ms": 104.102,
+         "p95_ms": 106.015,
+         "parts_ms": {
+          "work": 34.351,
+          "prepare": 11.888,
+          "log": 45.967,
+          "commit": 11.851
+         },
+         "transfers": 40
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 10.9,
+         "median_ms": 91.743,
+         "p95_ms": 93.513,
+         "parts_ms": {
+          "work": 34.233,
+          "prepare": 5.9,
+          "log": 45.662,
+          "commit": 5.953
+         },
+         "transfers": 44
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 14.4,
+         "median_ms": 68.834,
+         "p95_ms": 70.246,
+         "parts_ms": {
+          "work": 34.104,
+          "prepare": 5.965,
+          "log": 22.988,
+          "commit": 5.849
+         },
+         "transfers": 60
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 11.5,
+         "median_ms": 87.324,
+         "p95_ms": 88.269,
+         "parts_ms": {
+          "work": 65.216,
+          "commit": 22.05
+         },
+         "transfers": 46
+        },
+        "two_db_tpc_log": {
+         "per_second": 5.1,
+         "median_ms": 196.83,
+         "p95_ms": 198.862,
+         "parts_ms": {
+          "work": 65.22,
+          "prepare": 22.403,
+          "log": 86.867,
+          "commit": 22.355
+         },
+         "transfers": 22
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 5.7,
+         "median_ms": 174.604,
+         "p95_ms": 177.044,
+         "parts_ms": {
+          "work": 65.173,
+          "prepare": 11.307,
+          "log": 86.807,
+          "commit": 11.206
+         },
+         "transfers": 24
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 7.5,
+         "median_ms": 131.075,
+         "p95_ms": 132.739,
+         "parts_ms": {
+          "work": 65.131,
+          "prepare": 11.225,
+          "log": 43.465,
+          "commit": 11.162
+         },
+         "transfers": 32
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.2352
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.8649
+      },
+      {
+       "transfers": 100,
+       "seconds": 1.5912
+      },
+      {
+       "transfers": 200,
+       "seconds": 3.0677
+      },
+      {
+       "transfers": 400,
+       "seconds": 5.911
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "firebird": "6.0.0",
+   "cpus": 4,
+   "quick": false,
+   "transfers": {
+    "seconds": 3,
+    "rounds": 3
+   },
+   "variants": {
+    "seconds": 2,
+    "rounds": 2
+   },
+   "drivers": [
+    {
+     "driver": "pyfirebirdsql",
+     "version": "1.5.1",
+     "runtime": "Python 3.12.16",
+     "server": "6.0.0",
+     "transfers": {
+      "one_db": {
+       "per_second": 568.3,
+       "median_ms": 1.54,
+       "p95_ms": 1.924,
+       "parts_ms": {
+        "work": 1.002,
+        "commit": 0.761
+       },
+       "transfers": 5074
+      },
+      "one_db_tpc": {
+       "per_second": 256.8,
+       "median_ms": 3.46,
+       "p95_ms": 4.132,
+       "parts_ms": {
+        "work": 1.0,
+        "prepare": 1.624,
+        "commit": 1.261
+       },
+       "transfers": 2310
+      },
+      "two_db": {
+       "per_second": 313.5,
+       "median_ms": 2.791,
+       "p95_ms": 3.25,
+       "parts_ms": {
+        "work": 1.711,
+        "commit": 1.48
+       },
+       "transfers": 2811
+      },
+      "two_db_tpc": {
+       "per_second": 136.4,
+       "median_ms": 6.352,
+       "p95_ms": 8.195,
+       "parts_ms": {
+        "work": 1.468,
+        "prepare": 3.344,
+        "commit": 2.496
+       },
+       "transfers": 1233
+      },
+      "two_db_tpc_log": {
+       "per_second": 104.5,
+       "median_ms": 8.687,
+       "p95_ms": 12.142,
+       "parts_ms": {
+        "work": 1.366,
+        "prepare": 3.285,
+        "log": 2.7,
+        "commit": 2.467
+       },
+       "transfers": 916
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 145.0,
+       "median_ms": 6.241,
+       "p95_ms": 8.173,
+       "parts_ms": {
+        "work": 1.386,
+        "prepare": 1.7,
+        "log": 2.548,
+        "commit": 1.291
+       },
+       "transfers": 1298
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 116.5,
+       "median_ms": 7.525,
+       "p95_ms": 9.886,
+       "parts_ms": {
+        "work": 1.526,
+        "prepare": 3.308,
+        "log": 1.472,
+        "commit": 2.456
+       },
+       "transfers": 1027
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 171.5,
+       "median_ms": 5.198,
+       "p95_ms": 6.743,
+       "parts_ms": {
+        "work": 1.419,
+        "prepare": 1.692,
+        "log": 1.398,
+        "commit": 1.35
+       },
+       "transfers": 1533
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 326.6,
+         "median_ms": 2.775,
+         "p95_ms": 3.248,
+         "parts_ms": {
+          "work": 1.687,
+          "commit": 1.362
+         },
+         "transfers": 1307
+        },
+        "two_db_tpc_log": {
+         "per_second": 103.0,
+         "median_ms": 8.551,
+         "p95_ms": 12.541,
+         "parts_ms": {
+          "work": 1.306,
+          "prepare": 3.378,
+          "log": 2.427,
+          "commit": 2.58
+         },
+         "transfers": 415
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 171.2,
+         "median_ms": 5.221,
+         "p95_ms": 6.851,
+         "parts_ms": {
+          "work": 1.394,
+          "prepare": 1.768,
+          "log": 1.315,
+          "commit": 1.343
+         },
+         "transfers": 687
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 736.7,
+         "median_ms": 2.637,
+         "p95_ms": 3.243,
+         "parts_ms": {
+          "work": 1.616,
+          "commit": 1.084
+         },
+         "transfers": 2949
+        },
+        "two_db_tpc_log": {
+         "per_second": 236.1,
+         "median_ms": 8.235,
+         "p95_ms": 9.931,
+         "parts_ms": {
+          "work": 1.324,
+          "prepare": 2.54,
+          "log": 2.529,
+          "commit": 2.063
+         },
+         "transfers": 946
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 405.1,
+         "median_ms": 4.772,
+         "p95_ms": 6.029,
+         "parts_ms": {
+          "work": 1.24,
+          "prepare": 1.273,
+          "log": 1.263,
+          "commit": 1.14
+         },
+         "transfers": 1624
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1610.9,
+         "median_ms": 2.348,
+         "p95_ms": 3.153,
+         "parts_ms": {
+          "work": 1.476,
+          "commit": 0.991
+         },
+         "transfers": 6448
+        },
+        "two_db_tpc_log": {
+         "per_second": 494.3,
+         "median_ms": 7.941,
+         "p95_ms": 9.56,
+         "parts_ms": {
+          "work": 1.315,
+          "prepare": 2.127,
+          "log": 2.716,
+          "commit": 1.918
+         },
+         "transfers": 1981
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 742.9,
+         "median_ms": 5.226,
+         "p95_ms": 6.53,
+         "parts_ms": {
+          "work": 1.369,
+          "prepare": 1.271,
+          "log": 1.514,
+          "commit": 1.206
+         },
+         "transfers": 2979
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 2468.9,
+         "median_ms": 3.113,
+         "p95_ms": 4.21,
+         "parts_ms": {
+          "work": 1.965,
+          "commit": 1.256
+         },
+         "transfers": 9882
+        },
+        "two_db_tpc_log": {
+         "per_second": 806.0,
+         "median_ms": 9.707,
+         "p95_ms": 11.97,
+         "parts_ms": {
+          "work": 1.788,
+          "prepare": 2.275,
+          "log": 3.637,
+          "commit": 2.205
+         },
+         "transfers": 3232
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1096.5,
+         "median_ms": 6.994,
+         "p95_ms": 9.055,
+         "parts_ms": {
+          "work": 2.023,
+          "prepare": 1.57,
+          "log": 2.138,
+          "commit": 1.531
+         },
+         "transfers": 4402
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 304.5,
+         "median_ms": 3.146,
+         "p95_ms": 3.697,
+         "parts_ms": {
+          "work": 1.755,
+          "commit": 1.517
+         },
+         "transfers": 1219
+        },
+        "two_db_tpc_log": {
+         "per_second": 96.0,
+         "median_ms": 9.967,
+         "p95_ms": 12.713,
+         "parts_ms": {
+          "work": 1.675,
+          "prepare": 3.181,
+          "log": 3.032,
+          "commit": 2.511
+         },
+         "transfers": 385
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 130.7,
+         "median_ms": 7.488,
+         "p95_ms": 8.729,
+         "parts_ms": {
+          "work": 1.661,
+          "prepare": 1.664,
+          "log": 2.937,
+          "commit": 1.374
+         },
+         "transfers": 524
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 159.9,
+         "median_ms": 6.037,
+         "p95_ms": 6.93,
+         "parts_ms": {
+          "work": 1.665,
+          "prepare": 1.657,
+          "log": 1.543,
+          "commit": 1.368
+         },
+         "transfers": 642
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 60.5,
+         "median_ms": 15.756,
+         "p95_ms": 16.813,
+         "parts_ms": {
+          "work": 10.703,
+          "commit": 5.806
+         },
+         "transfers": 243
+        },
+        "two_db_tpc_log": {
+         "per_second": 24.8,
+         "median_ms": 39.959,
+         "p95_ms": 42.559,
+         "parts_ms": {
+          "work": 10.163,
+          "prepare": 7.483,
+          "log": 15.702,
+          "commit": 6.892
+         },
+         "transfers": 100
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 29.9,
+         "median_ms": 33.028,
+         "p95_ms": 35.243,
+         "parts_ms": {
+          "work": 10.149,
+          "prepare": 3.852,
+          "log": 15.734,
+          "commit": 3.642
+         },
+         "transfers": 121
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 38.9,
+         "median_ms": 25.277,
+         "p95_ms": 26.859,
+         "parts_ms": {
+          "work": 10.134,
+          "prepare": 3.972,
+          "log": 7.929,
+          "commit": 3.538
+         },
+         "transfers": 157
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 29.2,
+         "median_ms": 34.021,
+         "p95_ms": 34.849,
+         "parts_ms": {
+          "work": 22.315,
+          "commit": 11.892
+         },
+         "transfers": 118
+        },
+        "two_db_tpc_log": {
+         "per_second": 12.1,
+         "median_ms": 82.563,
+         "p95_ms": 83.863,
+         "parts_ms": {
+          "work": 22.319,
+          "prepare": 13.579,
+          "log": 33.885,
+          "commit": 12.933
+         },
+         "transfers": 50
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 14.4,
+         "median_ms": 69.478,
+         "p95_ms": 70.718,
+         "parts_ms": {
+          "work": 22.334,
+          "prepare": 6.835,
+          "log": 33.849,
+          "commit": 6.545
+         },
+         "transfers": 58
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 18.8,
+         "median_ms": 52.65,
+         "p95_ms": 53.406,
+         "parts_ms": {
+          "work": 22.283,
+          "prepare": 6.849,
+          "log": 16.997,
+          "commit": 6.565
+         },
+         "transfers": 76
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 15.5,
+         "median_ms": 64.281,
+         "p95_ms": 65.262,
+         "parts_ms": {
+          "work": 42.367,
+          "commit": 22.064
+         },
+         "transfers": 63
+        },
+        "two_db_tpc_log": {
+         "per_second": 6.3,
+         "median_ms": 152.782,
+         "p95_ms": 159.798,
+         "parts_ms": {
+          "work": 42.401,
+          "prepare": 29.455,
+          "log": 64.17,
+          "commit": 22.864
+         },
+         "transfers": 27
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 7.2,
+         "median_ms": 129.401,
+         "p95_ms": 233.623,
+         "parts_ms": {
+          "work": 42.313,
+          "prepare": 22.058,
+          "log": 63.862,
+          "commit": 11.553
+         },
+         "transfers": 30
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 10.0,
+         "median_ms": 97.402,
+         "p95_ms": 100.237,
+         "parts_ms": {
+          "work": 42.342,
+          "prepare": 11.792,
+          "log": 32.321,
+          "commit": 11.576
+         },
+         "transfers": 42
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.1449
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.7277
+      },
+      {
+       "transfers": 100,
+       "seconds": 2.2322
+      },
+      {
+       "transfers": 200,
+       "seconds": 7.6962
+      },
+      {
+       "transfers": 400,
+       "seconds": 27.8726
+      }
+     ]
+    },
+    {
+     "driver": "Jaybird",
+     "version": "6.0.7",
+     "runtime": "Java 21.0.13.1",
+     "server": "6.0.0",
+     "transfers": {
+      "one_db": {
+       "per_second": 599.0,
+       "median_ms": 1.619,
+       "p95_ms": 1.821,
+       "parts_ms": {
+        "work": 1.025,
+        "commit": 0.621
+       },
+       "transfers": 5460
+      },
+      "one_db_tpc": {
+       "per_second": 280.1,
+       "median_ms": 3.47,
+       "p95_ms": 3.915,
+       "parts_ms": {
+        "work": 1.099,
+        "prepare": 1.464,
+        "commit": 1.146
+       },
+       "transfers": 2431
+      },
+      "two_db": {
+       "per_second": 349.0,
+       "median_ms": 2.795,
+       "p95_ms": 3.106,
+       "parts_ms": {
+        "work": 1.599,
+        "commit": 1.25
+       },
+       "transfers": 3158
+      },
+      "two_db_tpc": {
+       "per_second": 162.6,
+       "median_ms": 6.076,
+       "p95_ms": 6.716,
+       "parts_ms": {
+        "work": 1.219,
+        "prepare": 2.79,
+        "commit": 2.191
+       },
+       "transfers": 1452
+      },
+      "two_db_tpc_log": {
+       "per_second": 120.5,
+       "median_ms": 8.29,
+       "p95_ms": 8.955,
+       "parts_ms": {
+        "work": 1.207,
+        "prepare": 2.759,
+        "log": 2.209,
+        "commit": 2.164
+       },
+       "transfers": 1081
+      },
+      "two_db_tpc_log_parallel": {
+       "per_second": 163.8,
+       "median_ms": 5.903,
+       "p95_ms": 6.873,
+       "parts_ms": {
+        "work": 1.233,
+        "prepare": 1.471,
+        "log": 2.286,
+        "commit": 1.162
+       },
+       "transfers": 1464
+      },
+      "two_db_tpc_log_batch": {
+       "per_second": 133.1,
+       "median_ms": 7.277,
+       "p95_ms": 8.255,
+       "parts_ms": {
+        "work": 1.241,
+        "prepare": 2.779,
+        "log": 1.208,
+        "commit": 2.183
+       },
+       "transfers": 1215
+      },
+      "two_db_tpc_log_both": {
+       "per_second": 198.6,
+       "median_ms": 4.899,
+       "p95_ms": 5.866,
+       "parts_ms": {
+        "work": 1.245,
+        "prepare": 1.418,
+        "log": 1.202,
+        "commit": 1.139
+       },
+       "transfers": 1799
+      }
+     },
+     "clients": [
+      {
+       "clients": 1,
+       "scenarios": {
+        "two_db": {
+         "per_second": 342.5,
+         "median_ms": 2.902,
+         "p95_ms": 3.135,
+         "parts_ms": {
+          "work": 1.657,
+          "commit": 1.259
+         },
+         "transfers": 1371
+        },
+        "two_db_tpc_log": {
+         "per_second": 118.4,
+         "median_ms": 8.39,
+         "p95_ms": 9.095,
+         "parts_ms": {
+          "work": 1.263,
+          "prepare": 2.75,
+          "log": 2.265,
+          "commit": 2.164
+         },
+         "transfers": 474
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 199.1,
+         "median_ms": 4.946,
+         "p95_ms": 5.542,
+         "parts_ms": {
+          "work": 1.275,
+          "prepare": 1.397,
+          "log": 1.211,
+          "commit": 1.13
+         },
+         "transfers": 798
+        }
+       }
+      },
+      {
+       "clients": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 972.7,
+         "median_ms": 2.01,
+         "p95_ms": 2.557,
+         "parts_ms": {
+          "work": 1.234,
+          "commit": 0.819
+         },
+         "transfers": 3893
+        },
+        "two_db_tpc_log": {
+         "per_second": 253.6,
+         "median_ms": 7.861,
+         "p95_ms": 9.234,
+         "parts_ms": {
+          "work": 1.244,
+          "prepare": 2.367,
+          "log": 2.335,
+          "commit": 1.937
+         },
+         "transfers": 1018
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 430.8,
+         "median_ms": 4.525,
+         "p95_ms": 5.418,
+         "parts_ms": {
+          "work": 1.173,
+          "prepare": 1.183,
+          "log": 1.242,
+          "commit": 1.036
+         },
+         "transfers": 1727
+        }
+       }
+      },
+      {
+       "clients": 4,
+       "scenarios": {
+        "two_db": {
+         "per_second": 1998.2,
+         "median_ms": 1.949,
+         "p95_ms": 2.505,
+         "parts_ms": {
+          "work": 1.191,
+          "commit": 0.808
+         },
+         "transfers": 7997
+        },
+        "two_db_tpc_log": {
+         "per_second": 566.8,
+         "median_ms": 6.916,
+         "p95_ms": 8.47,
+         "parts_ms": {
+          "work": 1.103,
+          "prepare": 1.881,
+          "log": 2.332,
+          "commit": 1.738
+         },
+         "transfers": 2270
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 872.8,
+         "median_ms": 4.47,
+         "p95_ms": 5.606,
+         "parts_ms": {
+          "work": 1.113,
+          "prepare": 1.1,
+          "log": 1.306,
+          "commit": 1.058
+         },
+         "transfers": 3498
+        }
+       }
+      },
+      {
+       "clients": 8,
+       "scenarios": {
+        "two_db": {
+         "per_second": 3093.7,
+         "median_ms": 2.471,
+         "p95_ms": 3.384,
+         "parts_ms": {
+          "work": 1.519,
+          "commit": 1.064
+         },
+         "transfers": 12381
+        },
+        "two_db_tpc_log": {
+         "per_second": 945.1,
+         "median_ms": 8.229,
+         "p95_ms": 10.415,
+         "parts_ms": {
+          "work": 1.349,
+          "prepare": 2.039,
+          "log": 3.08,
+          "commit": 1.993
+         },
+         "transfers": 3787
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 1027.3,
+         "median_ms": 5.891,
+         "p95_ms": 17.69,
+         "parts_ms": {
+          "work": 1.708,
+          "prepare": 1.878,
+          "log": 2.428,
+          "commit": 1.761
+         },
+         "transfers": 4119
+        }
+       }
+      }
+     ],
+     "delay": [
+      {
+       "round_trip_ms": 0,
+       "scenarios": {
+        "two_db": {
+         "per_second": 281.6,
+         "median_ms": 3.514,
+         "p95_ms": 3.852,
+         "parts_ms": {
+          "work": 2.07,
+          "commit": 1.478
+         },
+         "transfers": 1127
+        },
+        "two_db_tpc_log": {
+         "per_second": 95.2,
+         "median_ms": 10.443,
+         "p95_ms": 11.212,
+         "parts_ms": {
+          "work": 1.858,
+          "prepare": 3.091,
+          "log": 3.08,
+          "commit": 2.476
+         },
+         "transfers": 381
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 129.9,
+         "median_ms": 7.649,
+         "p95_ms": 8.29,
+         "parts_ms": {
+          "work": 1.811,
+          "prepare": 1.569,
+          "log": 3.033,
+          "commit": 1.279
+         },
+         "transfers": 521
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 156.1,
+         "median_ms": 6.197,
+         "p95_ms": 6.973,
+         "parts_ms": {
+          "work": 1.914,
+          "prepare": 1.575,
+          "log": 1.622,
+          "commit": 1.285
+         },
+         "transfers": 626
+        }
+       }
+      },
+      {
+       "round_trip_ms": 2,
+       "scenarios": {
+        "two_db": {
+         "per_second": 49.0,
+         "median_ms": 20.341,
+         "p95_ms": 20.944,
+         "parts_ms": {
+          "work": 14.612,
+          "commit": 5.786
+         },
+         "transfers": 197
+        },
+        "two_db_tpc_log": {
+         "per_second": 20.3,
+         "median_ms": 49.059,
+         "p95_ms": 50.193,
+         "parts_ms": {
+          "work": 14.688,
+          "prepare": 7.521,
+          "log": 20.191,
+          "commit": 6.806
+         },
+         "transfers": 82
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 23.8,
+         "median_ms": 41.913,
+         "p95_ms": 42.616,
+         "parts_ms": {
+          "work": 14.644,
+          "prepare": 3.771,
+          "log": 20.157,
+          "commit": 3.467
+         },
+         "transfers": 96
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 31.2,
+         "median_ms": 31.772,
+         "p95_ms": 32.836,
+         "parts_ms": {
+          "work": 14.609,
+          "prepare": 3.745,
+          "log": 10.123,
+          "commit": 3.435
+         },
+         "transfers": 126
+        }
+       }
+      },
+      {
+       "round_trip_ms": 5,
+       "scenarios": {
+        "two_db": {
+         "per_second": 22.3,
+         "median_ms": 44.758,
+         "p95_ms": 45.607,
+         "parts_ms": {
+          "work": 32.898,
+          "commit": 11.97
+         },
+         "transfers": 90
+        },
+        "two_db_tpc_log": {
+         "per_second": 9.6,
+         "median_ms": 104.248,
+         "p95_ms": 105.597,
+         "parts_ms": {
+          "work": 32.967,
+          "prepare": 13.746,
+          "log": 44.612,
+          "commit": 12.981
+         },
+         "transfers": 40
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 11.0,
+         "median_ms": 90.646,
+         "p95_ms": 91.774,
+         "parts_ms": {
+          "work": 32.896,
+          "prepare": 6.917,
+          "log": 44.492,
+          "commit": 6.546
+         },
+         "transfers": 45
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 14.4,
+         "median_ms": 68.373,
+         "p95_ms": 72.219,
+         "parts_ms": {
+          "work": 32.853,
+          "prepare": 6.95,
+          "log": 22.344,
+          "commit": 6.568
+         },
+         "transfers": 60
+        }
+       }
+      },
+      {
+       "round_trip_ms": 10,
+       "scenarios": {
+        "two_db": {
+         "per_second": 11.7,
+         "median_ms": 85.488,
+         "p95_ms": 86.19,
+         "parts_ms": {
+          "work": 63.276,
+          "commit": 22.1
+         },
+         "transfers": 48
+        },
+        "two_db_tpc_log": {
+         "per_second": 5.1,
+         "median_ms": 195.621,
+         "p95_ms": 197.434,
+         "parts_ms": {
+          "work": 63.406,
+          "prepare": 23.739,
+          "log": 86.473,
+          "commit": 23.165
+         },
+         "transfers": 22
+        },
+        "two_db_tpc_log_parallel": {
+         "per_second": 5.7,
+         "median_ms": 172.403,
+         "p95_ms": 175.361,
+         "parts_ms": {
+          "work": 65.185,
+          "prepare": 12.08,
+          "log": 85.104,
+          "commit": 11.665
+         },
+         "transfers": 24
+        },
+        "two_db_tpc_log_both": {
+         "per_second": 7.5,
+         "median_ms": 129.399,
+         "p95_ms": 134.743,
+         "parts_ms": {
+          "work": 63.162,
+          "prepare": 12.04,
+          "log": 43.03,
+          "commit": 13.142
+         },
+         "transfers": 32
+        }
+       }
+      }
+     ],
+     "recovery": [
+      {
+       "transfers": 10,
+       "seconds": 0.2896
+      },
+      {
+       "transfers": 50,
+       "seconds": 0.9667
+      },
+      {
+       "transfers": 100,
+       "seconds": 1.7536
+      },
+      {
+       "transfers": 200,
+       "seconds": 3.2468
+      },
+      {
+       "transfers": 400,
+       "seconds": 6.3806
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
