@@ -99,13 +99,13 @@ connection and a restart of the server.
 stateDiagram-v2
     [*] --> Active: begin
     Active --> Committed: commit, in one phase
-    Active --> RolledBack: rollback, an error or a lost connection
+    Active --> RolledBack: rollback, lost connection
     Active --> Prepared: prepare
     Prepared --> Committed: commit
     Prepared --> RolledBack: rollback
-    Prepared --> Prepared: lost connection, server restart
     Committed --> [*]
     RolledBack --> [*]
+    note right of Prepared: survives a lost connection and a restart of the server
 ```
 
 The difference between *active* and *prepared* is what a crash does. An active transaction disappears. A prepared one

@@ -3,7 +3,7 @@
 Where this project is going. There are no dates. Small, concrete tasks are in [TODO.md](TODO.md).
 
 ```mermaid
-flowchart LR
+flowchart TB
     D["Done<br/>transfer, recovery,<br/>both drivers together"] --> N["1. Correct in every failure<br/>errors in the second phase,<br/>servers that go away"]
     N --> R["2. Released drivers<br/>no branch to install"]
     R --> M["3. Closer to real use<br/>transaction manager,<br/>asyncio, several clients"]
