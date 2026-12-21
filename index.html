@@ -8,13 +8,13 @@
 :root {
   color-scheme: light;
   --surface: #ffffff; --text: #191919; --muted: #666666; --grid: #e4e4e4; --axis: #b8b8b8;
-  --s1: #257de0; --s2: #f47230; --p1: #00b894; --p2: #f2a600; --p3: #ee7fac; --p4: #008a17;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --p1: #f2a600; --p2: #ee7fac; --p3: #008a17; --p4: #6a4ce2;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --surface: #191919; --text: #efefef; --muted: #9c9c9c; --grid: #333333; --axis: #5a5a5a;
-    --s1: #338ced; --s2: #e76624; --p1: #00a888; --p2: #d28e05; --p3: #e24d8b; --p4: #0aac23;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --p1: #d28e05; --p2: #e24d8b; --p3: #0aac23; --p4: #9887ef;
   }
 }
 * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ a { color: var(--s1); }
 select { display: block; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--axis);
   border-radius: 6px; padding: 6px 8px; min-width: 180px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 24px; margin: 24px 0; }
-.tile b { display: block; font-size: 30px; line-height: 1.2; }
+.tile b { display: block; font-size: 26px; line-height: 1.2; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 24px; }
@@ -53,7 +53,7 @@ th:first-child, td:first-child { text-align: left; }
 <body>
 <h1>What does two-phase commit cost?</h1>
 <p>Transfers of money between two <a href="https://firebirdsql.org">Firebird</a> databases that either happen in both or in
-neither, with pyfirebirdsql (Python) and Jaybird (Java). Measured by a GitHub Action for every release of
+neither, from Python with pyfirebirdsql and firebird-driver, and from Java with Jaybird. Measured by a GitHub Action for every release of
 <a href="https://github.com/mariuz/firebird-two-phase-commit">firebird-two-phase-commit</a>.</p>
 
 <div class="controls">
@@ -93,7 +93,7 @@ flat line means that recovery takes twice as long for twice as many, a rising on
 <h2>How to read this</h2>
 <p>These are short runs with tiny transactions on a shared virtual machine. They show proportions, not what your system will
 do. Each Firebird version is measured on a machine of its own, and so is each release: compare the bars within one
-selection, not one selection with another. The two drivers are measured one after the other on the same machine.
+selection, not one selection with another. The drivers are measured one after the other on the same machine.
 <a href="https://github.com/mariuz/firebird-two-phase-commit/blob/main/docs/benchmark.md">More about the method</a>.</p>
 </div>
 <div id="tip" role="status"></div>
@@ -112,7 +112,8 @@ const NAMES = {
 };
 const FULL_NAMES = Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, v.replace('…', 'Two-phase commit')]));
 const PARTS = {work: 'work', prepare: 'prepare', log: 'decision log', commit: 'commit'};
-const COLORS = ['var(--s1)', 'var(--s2)'];
+// By name: older runs do not have all of them
+const COLORS = {pyfirebirdsql: 'var(--s1)', Jaybird: 'var(--s2)', 'firebird-driver': 'var(--s3)'};
 const PART_COLORS = {work: 'var(--p1)', prepare: 'var(--p2)', log: 'var(--p3)', commit: 'var(--p4)'};
 const $ = id => document.getElementById(id);
 
@@ -171,14 +172,14 @@ function bar(x, y, w, h, color, round = true) {
 }
 
 function groupedBars(width, groups, max, unit) {
-  const thick = 12, step = 58, space = 74;
+  const thick = 12, step = 30 + groups[0].bars.length * (thick + 2), space = 74;
   const svg = el('svg', {viewBox: `0 0 ${width} ${groups.length * step}`, height: groups.length * step});
   groups.forEach((g, i) => {
     const top = i * step;
     svg.append(el('text', {class: 'name', x: 0, y: top + 14}, g.name));
     g.bars.forEach((b, j) => {
       const w = Math.max(1, b.value / max * (width - space)), y = top + 21 + j * (thick + 2);
-      svg.append(mark(bar(0, y, w, thick, COLORS[j]), b.tip),
+      svg.append(mark(bar(0, y, w, thick, b.color), b.tip),
         el('text', {class: 'value', x: w + 6, y: y + 10}, digits(b.value) + unit));
     });
   });
@@ -220,10 +221,10 @@ function lines(width, series, xs, max, xLabel, tip) {
     svg.append(el('text', {x: X(x), y: height - bottom + 16, 'text-anchor': 'middle'}, String(x)));
   }
   svg.append(el('text', {x: (left + width - right) / 2, y: height - 6, 'text-anchor': 'middle'}, xLabel));
-  series.forEach((s, i) => {
+  series.forEach(s => {
     svg.append(el('path', {d: 'M' + s.values.map((v, k) => X(xs[k]) + ',' + Y(v)).join('L'), fill: 'none',
-      stroke: COLORS[i], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
-    s.values.forEach((v, k) => svg.append(el('circle', {cx: X(xs[k]), cy: Y(v), r: 4, fill: COLORS[i],
+      stroke: COLORS[s.name], 'stroke-width': 2, 'stroke-linejoin': 'round'}));
+    s.values.forEach((v, k) => svg.append(el('circle', {cx: X(xs[k]), cy: Y(v), r: 4, fill: COLORS[s.name],
       stroke: 'var(--surface)', 'stroke-width': 2})));
   });
   // One wide target for each x, with the values of all series
@@ -250,7 +251,7 @@ addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = re
 
 function show(run, server) {
   drawings.length = 0;
-  const drivers = server.drivers, driverLegend = () => legend(drivers.map((d, i) => [d.driver, COLORS[i]]));
+  const drivers = server.drivers, driverLegend = () => legend(drivers.map(d => [d.driver, COLORS[d.driver]]));
   for (const id of ['tiles', 'transfers', 'parts', 'clients', 'delay', 'recovery']) $(id).replaceChildren();
 
   $('about').replaceChildren(`Firebird ${server.firebird}, ${drivers.map(d => `${d.driver} ${d.version} on ${d.runtime}`).join(', ')}, `
@@ -266,14 +267,14 @@ function show(run, server) {
     [ratio('two_db_tpc_log', 'two_db'), 'as long with the decision log that a coordinator needs'],
     [ratio('two_db_tpc_log_both', 'two_db'), 'as long with the log, in parallel and with batches'],
   ]) $('tiles').append(el('div', {class: 'tile'}, el('b', {}, same(value)), el('span', {}, text + ' '),
-      el('div', {class: 'muted'}, same(value).includes('/') ? names : 'both drivers')));
+      el('div', {class: 'muted'}, same(value).includes('/') ? names : 'all drivers')));
 
   const scenarios = Object.keys(NAMES);
   const max = Math.max(...drivers.flatMap(d => scenarios.map(s => d.transfers[s].per_second)));
   $('transfers').append(driverLegend());
   panel($('transfers'), '', w => groupedBars(w, scenarios.map(s => ({name: NAMES[s], bars: drivers.map(d => {
     const r = d.transfers[s];
-    return {value: r.per_second, tip: `${FULL_NAMES[s]}\n${d.driver}: ${digits(r.per_second)} per second\nmedian ${digits(r.median_ms)} ms, 95% within ${digits(r.p95_ms)} ms`};
+    return {value: r.per_second, color: COLORS[d.driver], tip: `${FULL_NAMES[s]}\n${d.driver}: ${digits(r.per_second)} per second\nmedian ${digits(r.median_ms)} ms, 95% within ${digits(r.p95_ms)} ms`};
   })})), max, '/s'));
   $('transfers').append(table(['', ...drivers.flatMap(d => [d.driver + ', per second', 'median ms', '95th percentile'])],
     scenarios.map(s => [FULL_NAMES[s], ...drivers.flatMap(d => [d.transfers[s].per_second, d.transfers[s].median_ms, d.transfers[s].p95_ms])])));
