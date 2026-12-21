@@ -77,8 +77,11 @@ So after a recovery, the next `recover()` in Java lists the same transactions ag
 `transaction is not in limbo`, Firebird error 335544353. `Transfer.java` treats that error as "nothing to do". A
 `select` with `RDB$TRANSACTION_STATE = 1` on the table is another way to tell.
 
-`XAResource.forget()` does not help. In Jaybird 6.0.7 on Firebird 5.0.4 it fails with an SQL syntax error. The rows
-could not be deleted anyway: Firebird 5 answers `DELETE operation is not allowed for system table RDB$TRANSACTIONS`.
+Jaybird reports that error as `XA_HEURCOM`, "heuristically committed", and the XA specification does let `recover()`
+return such transactions. But `XAResource.forget()`, which should clear them, fails in Jaybird 6.0.7 with an SQL syntax
+error, and the rows cannot be deleted anyway: Firebird 3 and later answer
+`DELETE operation is not allowed for system table RDB$TRANSACTIONS`. The details are in
+[two reports about Jaybird](jaybird-reports/README.md), with a program that reproduces them.
 
 ### Never use an ID twice
 
