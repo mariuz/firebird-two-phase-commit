@@ -1,0 +1,24 @@
+# Two Firebird servers, so that the two databases really are two participants.
+# FIREBIRD_VERSION is a tag of https://hub.docker.com/r/firebirdsql/firebird
+x-firebird: &firebird
+  image: firebirdsql/firebird:${FIREBIRD_VERSION:-5}
+  healthcheck:
+    test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/3050"]
+    interval: 1s
+    timeout: 3s
+    retries: 60
+
+services:
+  bank_a:
+    <<: *firebird
+    environment: &env
+      FIREBIRD_ROOT_PASSWORD: masterkey
+      FIREBIRD_DATABASE: bank_a.fdb
+      FIREBIRD_DATABASE_DEFAULT_CHARSET: UTF8
+    ports: ["127.0.0.1:13051:3050"]
+  bank_b:
+    <<: *firebird
+    environment:
+      <<: *env
+      FIREBIRD_DATABASE: bank_b.fdb
+    ports: ["127.0.0.1:13052:3050"]

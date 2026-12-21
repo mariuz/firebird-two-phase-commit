@@ -1,0 +1,3 @@
+# firebirdsql with the tpc_* methods: https://github.com/nakagami/pyfirebirdsql/pull/157
+# To be replaced by a plain version number when a release contains them.
+firebirdsql @ https://github.com/mariuz/pyfirebirdsql/archive/888807a3dfa6d05a9cb53862b5443ca9745ceb3b.zip

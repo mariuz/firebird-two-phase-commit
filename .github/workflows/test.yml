@@ -1,0 +1,50 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 5 * * 3'      # weekly: the Firebird 6 snapshot changes
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        firebird: ['3', '4', '5', '6-snapshot']
+    env:
+      FIREBIRD_VERSION: ${{ matrix.firebird }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: pip install -r python/requirements.txt
+      - run: mvn -q -B -f java/pom.xml package
+      - run: docker compose up -d --wait
+      - name: Both drivers against the same databases
+        run: python -m unittest discover tests -v
+      - name: Benchmark
+        run: |
+          mkdir -p results
+          python python/init.py
+          python python/bench.py --json results/python.json
+          java -cp java/target/demo.jar demo.Bench --json results/java.json
+          python report.py results/python.json results/java.json | tee results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-firebird-${{ matrix.firebird }}
+          path: results
+      - if: failure()
+        run: docker compose logs

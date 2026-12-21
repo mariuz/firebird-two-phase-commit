@@ -1,0 +1,135 @@
+# Two-phase commit with Firebird, from Python and Java
+
+[![Tests](https://github.com/mariuz/firebird-two-phase-commit/actions/workflows/test.yml/badge.svg)](https://github.com/mariuz/firebird-two-phase-commit/actions/workflows/test.yml)
+
+Money moves from an account in one Firebird database to an account in another one. Either both databases
+change or neither does, even if the program crashes halfway.
+
+This sample does it twice, with [pyfirebirdsql](https://github.com/nakagami/pyfirebirdsql) (Python) and with
+[Jaybird](https://github.com/FirebirdSQL/jaybird) (Java). Both drivers store transaction IDs in the same format,
+so the two sides are interchangeable: **a transfer that crashed in Python can be finished in Java, and the other
+way round.** The tests prove it on every push, with real servers.
+
+| | |
+|---|---|
+| [How two-phase commit works](docs/two-phase-commit.md) | the protocol, what happens in a crash, what "in limbo" means |
+| [How to use it](docs/howto.md) | the code in Python and Java, side by side, and the mistakes to avoid |
+| [Interoperability](docs/interoperability.md) | the ID format byte by byte, and where the drivers differ |
+| [Operations](docs/operations.md) | finding and resolving transactions in limbo by hand |
+| [Benchmark](docs/benchmark.md) | what it costs |
+
+> **pyfirebirdsql needs a version with the `tpc_*` methods.** They are proposed in
+> [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157) and not in a release yet;
+> `python/requirements.txt` installs that branch. Jaybird is the released version 6.0.7.
+
+## Quick start
+
+You need Docker, Python 3.10 or later, and Java 17 or later with Maven.
+
+```bash
+git clone https://github.com/mariuz/firebird-two-phase-commit
+cd firebird-two-phase-commit
+
+docker compose up -d --wait                         # two Firebird servers, ports 13051 and 13052
+
+python -m venv .venv
+. .venv/bin/activate                                # Windows: .venv\Scripts\activate
+pip install -r python/requirements.txt
+mvn -q -f java/pom.xml package
+
+python python/init.py                               # accounts 1 to 100, with 1000 each
+```
+
+A transfer from account 1 in `bank_a` to account 2 in `bank_b`:
+
+```console
+$ python python/transfer.py 1 2 50
+transferred 50 (0f5e0b0c-...)
+bank_a account 1: 950
+bank_b account 2: 1050
+```
+
+### Crash in Python, recover in Java
+
+`--crash` kills the program at the worst moments. Here both databases have promised to commit, the decision is
+written down, and the program dies before telling them:
+
+```console
+$ python python/transfer.py 1 2 50 --crash decided
+crash: decided
+```
+
+The transfer hangs in the air: the two rows cannot even be read. Java finishes it:
+
+```console
+$ java -cp java/target/demo.jar demo.Transfer --recover
+bank_a: committed 6c1c1c0e-...
+bank_b: committed 6c1c1c0e-...
+```
+
+Try `--crash prepared` (no decision yet, so recovery rolls back) and `--crash half` (one database committed, the
+other did not). `demo.Transfer` takes the same options as `transfer.py`, so you can swap the roles.
+
+### One step at a time
+
+`tool.py` and `demo.Tool` have the same commands. One global transaction, with a branch prepared by each driver
+and committed by the other one:
+
+```bash
+python python/tool.py                      prepare bank_a order-1 bank_a 1 -10
+java -cp java/target/demo.jar demo.Tool    prepare bank_b order-1 bank_b 2 10
+
+java -cp java/target/demo.jar demo.Tool    recover bank_a       # Java sees what Python prepared
+python python/tool.py                      recover bank_b       # and the other way round
+
+java -cp java/target/demo.jar demo.Tool    commit bank_a order-1 bank_a
+python python/tool.py                      commit bank_b order-1 bank_b
+```
+
+Use a new ID each time; [this is why](docs/interoperability.md#never-use-an-id-twice).
+
+## What is in here
+
+```
+compose.yaml               two Firebird servers
+python/
+  banks.py                 connections, FORMAT_ID
+  init.py                  creates or resets the tables
+  transfer.py              the coordinator: transfer, decision log, recovery
+  tool.py                  single steps
+  bench.py                 benchmark
+java/src/main/java/demo/
+  Banks.java  BankXid.java  Transfer.java  Tool.java  Bench.java      the same in Java
+tests/test_interop.py      both drivers against the same databases
+report.py                  turns benchmark results into a table
+docs/
+```
+
+## Tests and benchmark
+
+```bash
+python -m unittest discover tests -v        # about a minute; resets the tables
+
+mkdir -p results
+python python/init.py
+python python/bench.py --json results/python.json
+java -cp java/target/demo.jar demo.Bench --json results/java.json
+python report.py results/python.json results/java.json
+```
+
+The [workflow](.github/workflows/test.yml) runs the tests on Firebird 3, 4, 5 and a snapshot of 6. To use another
+version locally: `docker compose down -v`, then `FIREBIRD_VERSION=4 docker compose up -d --wait`.
+
+`BANK_A` and `BANK_B` (`host:port:path`), `FB_USER` and `FB_PASSWORD` point both sides to other databases.
+**The tests and `init.py` drop and recreate the tables `accounts` and `tpc_decisions`, and `init.py` rolls back
+every transaction in limbo that it recognises**, so do not point them at a database you care about.
+
+`docker compose down -v` removes everything.
+
+## About
+
+A sample, not a transaction manager: it shows what one has to do. In Java, an application server or a library such
+as Narayana or Atomikos does the coordinator's part through the same `XAResource` interface.
+
+An independent project, not an official one of Firebird, Jaybird or pyfirebirdsql. Written with AI assistance
+(Claude). [MIT license](LICENSE).
