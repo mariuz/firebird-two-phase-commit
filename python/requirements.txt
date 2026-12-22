@@ -1,6 +1,6 @@
-# firebirdsql with the tpc_* methods: https://github.com/nakagami/pyfirebirdsql/pull/157
+# firebirdsql with the tpc_* methods, merged in https://github.com/nakagami/pyfirebirdsql/pull/157 but not yet released
 # To be replaced by a plain version number when a release contains them.
-firebirdsql @ https://github.com/mariuz/pyfirebirdsql/archive/f102849209e873794df4277f287aa56867086c27.zip
+firebirdsql @ https://github.com/nakagami/pyfirebirdsql/archive/fb2166938735ceaa46d319303e63309ba9f9d405.zip
 
 # Only for DRIVER=firebird-driver. native.py uses parts of it that may change.
 firebird-driver ==2.1.2

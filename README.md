@@ -21,9 +21,9 @@ way round.** The tests prove it on every push, with real servers.
 | [Benchmark](docs/benchmark.md), [results of every release](https://mariuz.github.io/firebird-two-phase-commit/) | what it costs, and what makes it faster |
 | [Roadmap](ROADMAP.md), [to do](TODO.md) | where it is going, and known defects |
 
-> **pyfirebirdsql needs a version with the `tpc_*` methods.** They are proposed in
-> [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157) and not in a release yet;
-> `python/requirements.txt` installs that branch. Jaybird is the released version 6.0.7.
+> **pyfirebirdsql needs a version with the `tpc_*` methods.** They came with
+> [pull request #157](https://github.com/nakagami/pyfirebirdsql/pull/157), merged but not in a release yet;
+> `python/requirements.txt` installs the master branch as it was after it. Jaybird is the released version 6.0.7.
 
 The Python programs also run with [firebird-driver](https://github.com/FirebirdSQL/python3-driver), the official driver, which
 uses Firebird's own client library: set `DRIVER=firebird-driver`. It is the third side in the tests and in the benchmark.

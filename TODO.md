@@ -33,5 +33,6 @@ None at the moment. If you find one, please open an
 ## When something else is ready
 
 - [ ] Install pyfirebirdsql from PyPI, once a release has
-      [#157](https://github.com/nakagami/pyfirebirdsql/pull/157)
+      [#157](https://github.com/nakagami/pyfirebirdsql/pull/157), merged on 21 December 2026. Until then
+      `requirements.txt` installs the commit of the master branch that follows it
 - [ ] Follow the answer to the [reports about Jaybird](docs/jaybird-reports/README.md)
