@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +35,9 @@ import java.util.UUID;
  * In an application server a transaction manager does all this.
  */
 public final class Transfer {
+
+    /** Milliseconds before each new try of the second phase; see RETRY_AFTER in transfer.py. */
+    private static final long[] RETRY_AFTER = {200, 500, 1500};
 
     /** Firebird error code of "transaction is not in limbo". */
     private static final int NOT_IN_LIMBO = 335544353;
@@ -196,17 +200,31 @@ public final class Transfer {
         }
         trouble.at("decided");
 
-        List<String> problems = new ArrayList<>();
+        Map<String, Exception> failed = new LinkedHashMap<>();
         for (var branch : begun.entrySet()) {               // second phase
             try {
                 branch.getKey().commit(branch.getValue(), false);
             } catch (XAException e) {
                 String name = new String(branch.getValue().getBranchQualifier(), StandardCharsets.UTF_8);
-                problems.add(name + ": " + message(e));     // not a "no", only a "not yet"
+                failed.put(name, e);                        // not a "no", only a "not yet"
             }
             trouble.at("half");
         }
-        if (!problems.isEmpty()) {
+        for (long pause : RETRY_AFTER) {
+            if (failed.isEmpty()) break;
+            Thread.sleep(pause);
+            for (String name : List.copyOf(failed.keySet())) {
+                try {
+                    commitAgain(name, gtrid);
+                    failed.remove(name);
+                } catch (SQLException | XAException e) {
+                    failed.put(name, e);
+                }
+            }
+        }
+        if (!failed.isEmpty()) {
+            List<String> problems = failed.entrySet().stream()
+                    .map(f -> f.getKey() + ": " + message(f.getValue())).toList();
             throw new Unfinished("decided, but not committed everywhere: " + String.join("; ", problems));
         }
         try {
@@ -215,6 +233,30 @@ public final class Transfer {
             // the transfer is complete, and recovery will tidy up
         }
         return gtrid;
+    }
+
+    /** Commit the branch of this bank through a new connection; see commit_again() in transfer.py. */
+    private static void commitAgain(String name, String gtrid) throws SQLException, XAException {
+        XAConnection connection = Banks.connect(name);
+        try {
+            XAResource resource = connection.getXAResource();
+            byte[] wantedGtrid = gtrid.getBytes(StandardCharsets.UTF_8);
+            byte[] wantedBqual = name.getBytes(StandardCharsets.UTF_8);
+            for (Xid xid : resource.recover(XAResource.TMSTARTRSCAN | XAResource.TMENDRSCAN)) {
+                if (xid.getFormatId() == Banks.FORMAT_ID && Arrays.equals(xid.getGlobalTransactionId(), wantedGtrid)
+                        && Arrays.equals(xid.getBranchQualifier(), wantedBqual)) {
+                    try {
+                        resource.commit(xid, false);
+                    } catch (XAException e) {
+                        // Jaybird 6.0.7 also returns transactions that were resolved: then the first commit got through
+                        if (!isNotInLimbo(e)) throw e;
+                    }
+                    return;
+                }
+            }
+        } finally {
+            connection.close();
+        }
     }
 
     /**

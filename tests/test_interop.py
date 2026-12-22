@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -38,6 +39,9 @@ except Exception as e:
     SIDES = ('python', 'java')
     print('firebird-driver is not tested: %s' % e, file=sys.stderr)
 PAIRS = tuple(itertools.permutations(SIDES, 2))
+# transfer_aio.py takes part where a whole transfer is made
+PROGRAMS['aio', 'transfer'] = [sys.executable, str(ROOT / 'python' / 'transfer_aio.py')]
+TRANSFER_SIDES = SIDES + ('aio',)
 
 
 def environment(side, env=None):
@@ -120,27 +124,70 @@ class Proxy:
         except OSError:
             pass
 
-    def cut(self):
+    @staticmethod
+    def _close(sockets):
         # shutdown wakes up the threads that wait in accept() and recv(), close alone does not
-        for s in [self.listener] + self.sockets:
+        for s in sockets:
             try:
                 s.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
             s.close()
 
+    def cut(self):
+        """For good: no new connection gets through."""
+        self._close([self.listener] + self.sockets)
 
-def transfer_with_lost_bank(side, bank, point):
-    """Transfer 10, and lose the connections to one bank at this point."""
-    proxy = Proxy(bank)
+    def drop(self):
+        """The connections of now are lost, new ones get through."""
+        sockets, self.sockets = self.sockets, []
+        self._close(sockets)
+
+
+def transfer_paused(side, point, meanwhile, env=None):
+    """Transfer 10, and call meanwhile() at this point."""
     with subprocess.Popen(PROGRAMS[side, 'transfer'] + ['1', '1', '10', '--pause', point],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                          env=environment(side, proxy.env)) as p:
+                          env=environment(side, env)) as p:
         paused = p.stdout.readline()
-        proxy.cut()
+        if paused.strip() == 'paused: ' + point:
+            meanwhile()
         out, err = p.communicate('\n', timeout=60)
     assert paused.strip() == 'paused: ' + point, paused + out + err
     return p.returncode, out, err
+
+
+def transfer_with_lost_bank(side, bank, point, how='cut'):
+    """Transfer 10, and lose the connections to one bank at this point."""
+    proxy = Proxy(bank)
+    return transfer_paused(side, point, getattr(proxy, how), proxy.env)
+
+
+def compose(*args):
+    return subprocess.run(['docker', 'compose'] + list(args), cwd=ROOT, capture_output=True, text=True, timeout=120)
+
+
+def servers_in_compose():
+    try:
+        return all(compose('ps', '-q', bank).stdout.strip() for bank in DATABASES)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def restart(*banks):
+    """Restart these servers, and wait until their databases can be opened."""
+    p = compose('restart', *banks)
+    assert p.returncode == 0, p.stderr
+    for bank in banks:
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                connect(bank).close()
+                break
+            except Exception:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
 
 
 class InteropTest(unittest.TestCase):
@@ -204,7 +251,7 @@ class InteropTest(unittest.TestCase):
                 self.assertEqual(balances(), (900, 1100))
 
     def test_transfer(self):
-        for side in SIDES:
+        for side in TRANSFER_SIDES:
             with self.subTest(side=side):
                 a, b = balances()
                 run(side, 'transfer', 1, 1, 10)
@@ -217,7 +264,7 @@ class InteropTest(unittest.TestCase):
 
     def test_crash_and_recover(self):
         """A transfer interrupted with one driver is finished with another."""
-        for crashed, recoverer in PAIRS:
+        for crashed, recoverer in PAIRS + (('aio', SIDES[-1]), (SIDES[0], 'aio')):
             for point, committed, limbo in (('prepared', False, 2), ('decided', True, 2), ('half', True, 1)):
                 with self.subTest(crashed=crashed, recoverer=recoverer, point=point):
                     init.init(accounts=5, balance=1000)
@@ -231,7 +278,7 @@ class InteropTest(unittest.TestCase):
 
     def test_connection_lost_before_prepare(self):
         """One rollback fails, the other is done, nothing stays behind."""
-        for side in SIDES:
+        for side in TRANSFER_SIDES:
             for bank in ('bank_a', 'bank_b'):
                 with self.subTest(side=side, bank=bank):
                     status, out, err = transfer_with_lost_bank(side, bank, 'working')
@@ -242,7 +289,7 @@ class InteropTest(unittest.TestCase):
 
     def test_connection_lost_before_decision(self):
         """The decision cannot be written: recovery rolls back."""
-        for side in SIDES:
+        for side in TRANSFER_SIDES:
             with self.subTest(side=side):
                 status, out, err = transfer_with_lost_bank(side, 'bank_a', 'prepared')
                 self.assertEqual(status, 3, err)
@@ -254,7 +301,7 @@ class InteropTest(unittest.TestCase):
     def test_connection_lost_before_commit(self):
         """The transfer is decided: it is reported as not finished, the other
         database is committed all the same, and recovery ends it."""
-        for side in SIDES:
+        for side in TRANSFER_SIDES:
             for bank, other in (('bank_a', 'bank_b'), ('bank_b', 'bank_a')):
                 with self.subTest(side=side, bank=bank):
                     init.init(accounts=5, balance=1000)
@@ -267,9 +314,55 @@ class InteropTest(unittest.TestCase):
                     self.assertEqual(balances(), (990, 1010))
                     self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 
+    def test_commit_tried_again(self):
+        """The line drops after the decision and is back at once: the transfer
+        ends all the same, through a new connection."""
+        for side in TRANSFER_SIDES:
+            for bank in ('bank_a', 'bank_b'):
+                with self.subTest(side=side, bank=bank):
+                    init.init(accounts=5, balance=1000)
+                    status, out, err = transfer_with_lost_bank(side, bank, 'decided', how='drop')
+                    self.assertEqual(status, 0, err)
+                    self.assertIn('transferred 10', out)
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (990, 1010))
+                    if bank == 'bank_a':
+                        # The decision log lost its connection too, and recovery deletes the decision
+                        run(side, 'transfer', '--recover')
+                    self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_restart_while_prepared(self):
+        """A prepared transaction survives the restart of its server."""
+        if not servers_in_compose():
+            self.skipTest('the servers are not those of compose.yaml')
+        for crashed, recoverer in zip(TRANSFER_SIDES, TRANSFER_SIDES[1:] + TRANSFER_SIDES[:1]):
+            with self.subTest(crashed=crashed, recoverer=recoverer):
+                init.init(accounts=5, balance=1000)
+                run(crashed, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)
+                restart('bank_a', 'bank_b')
+                self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (1, 1))
+                run(recoverer, 'transfer', '--recover')
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (990, 1010))
+
+    def test_restart_before_commit(self):
+        """A server restarts between the decision and the commit: the commit is
+        tried again on the new server."""
+        if not servers_in_compose():
+            self.skipTest('the servers are not those of compose.yaml')
+        for side in TRANSFER_SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                status, out, err = transfer_paused(side, 'decided', lambda: restart('bank_b'))
+                self.assertEqual(status, 0, err)
+                self.assertIn('transferred 10', out)
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
     def test_one_coordinator(self):
         """Recovery keeps away from a transfer that is under way."""
-        for first in SIDES:
+        for first in TRANSFER_SIDES:
             for second in SIDES:
                 with self.subTest(first=first, second=second):
                     init.init(accounts=5, balance=1000)
@@ -290,7 +383,7 @@ class InteropTest(unittest.TestCase):
     def test_recovery_without_one_database(self):
         """What can be resolved is, and the decision is kept for the rest."""
         away = {'BANK_B': 'localhost:1:/nowhere.fdb'}
-        for side in SIDES:
+        for side in TRANSFER_SIDES:
             with self.subTest(side=side):
                 init.init(accounts=5, balance=1000)
                 run(side, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)

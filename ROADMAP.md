@@ -28,15 +28,14 @@ flowchart TB
 - [x] Only one coordinator at a time
 - [x] Recovery does what it can when a database is missing
 - [x] Tests that cut the connection to a server before `prepare`, before the decision and before `commit`
-- [ ] The second phase is tried again at once, not only by the next recovery
-- [ ] Tests that restart a server while a transaction is prepared
+- [x] The second phase is tried again at once, through a new connection, not only by the next recovery
+- [x] Tests that restart a server while a transaction is prepared, and between the decision and the commit
 
 ## 2. Released drivers
 
 | Waiting for | What changes here |
 |---|---|
-| [pyfirebirdsql #157](https://github.com/nakagami/pyfirebirdsql/pull/157), the `tpc_*` methods | `requirements.txt` names a release instead of a branch |
-| [pyfirebirdsql #158](https://github.com/nakagami/pyfirebirdsql/pull/158), `begin()` with asyncio | an asyncio version becomes practical |
+| a release of pyfirebirdsql with the `tpc_*` methods of [#157](https://github.com/nakagami/pyfirebirdsql/pull/157), merged on 21 December 2026 | `requirements.txt` names a release instead of a commit of the master branch |
 | an answer to the [reports about Jaybird](docs/jaybird-reports/README.md) | `Transfer.java` may no longer need to skip resolved transactions, and `test_resolved_are_kept` changes |
 | the release of Firebird 6 | the snapshot in the tests becomes the release |
 
@@ -44,7 +43,7 @@ flowchart TB
 
 - [ ] An example with a transaction manager for Java, such as Narayana, in place of `Transfer.java`, with a branch
       prepared by Python that it has to leave alone
-- [ ] An asyncio version that prepares and commits all databases in parallel, as the benchmark does with a thread
+- [x] An asyncio version that prepares and commits all databases in parallel: [transfer_aio.py](python/transfer_aio.py)
 - [ ] The outbox as a second sample, to compare the two
 
 ## 4. More participants

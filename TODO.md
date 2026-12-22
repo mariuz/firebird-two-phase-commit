@@ -9,7 +9,6 @@ None at the moment. If you find one, please open an
 
 ## Tests
 
-- [ ] Restart a server while a transaction is prepared. Tried by hand on Firebird 5, where it worked
 - [ ] Lose the connection while the answer to `prepare` or `commit` is on its way. The tests cut it just before
 - [ ] Crash during recovery, then recover again
 - [ ] Crash between the two `prepare`

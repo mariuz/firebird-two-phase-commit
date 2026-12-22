@@ -87,13 +87,15 @@ $ python python/transfer.py 1 2 50 --pause decided
 paused: decided
 ```
 
-Now run `docker compose stop bank_b` in another terminal and press Enter. The transfer is decided, so it is not undone:
+Now run `docker compose stop bank_b` in another terminal and press Enter. The transfer is decided, so it is not undone.
+The program tries the commit again through a new connection for about two seconds, and then gives up:
 
 ```console
 not finished, run --recover: decided, but not committed everywhere: bank_b: ...
 ```
 
-Start the server again with `docker compose start bank_b`, and either program finishes the work with `--recover`. While
+Start the server again with `docker compose start bank_b`, and either program finishes the work with `--recover`. Had
+the server been back within those two seconds, the transfer would have ended by itself. While
 one program is paused, the other one refuses to start: only one coordinator may be at work.
 
 The exit status is 0 if everything is done, 1 if nothing was transferred or recovery is not complete, and 3 if the
@@ -126,6 +128,7 @@ python/
   init.py                  creates or resets the tables
   native.py                firebird-driver with the same methods
   transfer.py              the coordinator: transfer, decision log, recovery
+  transfer_aio.py          the same with asyncio, every step in both databases at once
   tool.py                  single steps
   walkthrough.py           shows what is sent and stored at each step
   bench.py                 benchmark

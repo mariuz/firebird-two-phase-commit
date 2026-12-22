@@ -78,6 +78,24 @@ DRIVER=firebird-driver python python/transfer.py 1 2 50
 part of the public interface: a new version may change them, so `requirements.txt` names an exact one. One more thing to
 know: the driver ends every open transaction when it closes a connection, also a prepared one. `native.py` hides it first.
 
+### With asyncio
+
+pyfirebirdsql has the same methods in `firebirdsql.aio`, as coroutines. [transfer_aio.py](../python/transfer_aio.py) is
+`transfer.py` with them: it begins, prepares and commits in both databases at the same time, with `asyncio.gather()`.
+
+```python
+con = await firebirdsql.aio.connect(host=..., database=..., user=..., password=...)
+await con.tpc_begin(con.xid(FORMAT_ID, gtrid, 'bank_a'))     # xid() is not a coroutine
+...
+results = await asyncio.gather(*(con.tpc_prepare() for con in banks.values()), return_exceptions=True)
+```
+
+With `return_exceptions=True`, one failed prepare does not cancel the other ones, so every branch is in a known state
+before the rollback. The rest is the same as in `transfer.py`: the decision is written between the two phases, never at
+the same time as one of them. It uses the same decision log and lock, so it can finish what another program left
+behind, and the other way round. firebird-driver has no asyncio, so this one runs only with pyfirebirdsql, whose
+asyncio `tpc_*` methods came with the same pull request as the others.
+
 ### Java
 
 ```java
@@ -179,7 +197,8 @@ Reporting one of the last two as an ordinary failure invites the user to do it a
 transfer. This is the one rule everything depends on.
 
 **Treating an error in the second phase as a failure.** After the decision, an error from `commit` means "not yet",
-not "no". Do not roll back the others. Leave the entry in the log and let recovery finish.
+not "no". Do not roll back the others. Try again through a new connection, as `commit_again()` in `transfer.py` does;
+if that fails too, leave the entry in the log and let recovery finish.
 
 **Running recovery beside a coordinator that is working.** Recovery cannot tell a crashed transfer from one that
 is between its two phases right now. Run it at start-up, and make sure that there is only one coordinator, for example

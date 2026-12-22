@@ -74,7 +74,9 @@ connection, the normal case, it leaves nothing behind.)
 * `tpc_recover()` of pyfirebirdsql returns only what is in limbo, state 1.
 * `recover()` of Jaybird 6.0.7 returns **all of them**, resolved or not.
 
-So after a recovery, the next `recover()` in Java lists the same transactions again. Trying to resolve one gives
+So after a recovery, the next `recover()` in Java lists the same transactions again, and the list only grows. Each
+costs a round trip to the server: with 1,770 such rows in each database, recovery in Java took 75 seconds on a busy
+machine, and the same recovery in Python a fraction of a second. Trying to resolve one gives
 `transaction is not in limbo`, Firebird error 335544353. `Transfer.java` treats that error as "nothing to do". A
 `select` with `RDB$TRANSACTION_STATE = 1` on the table is another way to tell.
 

@@ -9,6 +9,9 @@ coordinator: it decides whether the transfer is committed, and it alone.
 Exit status: 0 done, 1 nothing transferred or recovery incomplete, 3 the
 transfer is not finished and the next recovery will end it.
 
+A commit of the second phase that fails is tried again at once, through a new
+connection, for a few seconds. Only then is it left to the next recovery.
+
 To see what happens when something goes wrong:
 
     --crash prepared|decided|half       end the program at this point
@@ -18,6 +21,7 @@ To see what happens when something goes wrong:
 import argparse
 import os
 import sys
+import time
 import uuid
 
 from banks import DATABASES, ERRORS, FORMAT_ID, add_to_balance, balance, connect, cursor_with_lock_timeout
@@ -96,6 +100,27 @@ class DecisionLog:
         close(self.con)
 
 
+RETRY_AFTER = (0.2, 0.5, 1.5)   # seconds before each new try of the second phase
+
+
+def commit_again(name, gtrid):
+    """Commit the branch of this bank through a new connection.
+
+    The first connection may be gone while the server keeps the branch in limbo.
+    If the branch is not in limbo, the first commit got through and only its
+    answer was lost: nobody else resolves our transactions while we hold the
+    CoordinatorLock, and the server never ends a prepared one by itself.
+    """
+    con = connect(name)
+    try:
+        for xid in con.tpc_recover():
+            if (xid.format_id, xid.gtrid, xid.bqual) == (FORMAT_ID, gtrid, name):
+                con.tpc_commit(xid)
+                return
+    finally:
+        close(con)
+
+
 class Trouble:
     """The mishaps asked for on the command line."""
     def __init__(self, crash=None, pause=None):
@@ -140,15 +165,26 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
         raise Unfinished('the decision may not have been written: ' + message(e))
     trouble.at('decided')
 
-    problems = []
+    failed = {}
     for name, con in banks.items():                     # second phase
         try:
             con.tpc_commit()
         except ERRORS as e:
-            problems.append('%s: %s' % (name, message(e)))      # not a "no", only a "not yet"
+            failed[name] = e        # not a "no", only a "not yet"
         trouble.at('half')
-    if problems:
-        raise Unfinished('decided, but not committed everywhere: ' + '; '.join(problems))
+    for pause in RETRY_AFTER:
+        if not failed:
+            break
+        time.sleep(pause)
+        for name in list(failed):
+            try:
+                commit_again(name, gtrid)
+                del failed[name]
+            except ERRORS as e:
+                failed[name] = e
+    if failed:
+        raise Unfinished('decided, but not committed everywhere: '
+                         + '; '.join('%s: %s' % (name, message(e)) for name, e in failed.items()))
     try:
         log.forget(gtrid)
     except ERRORS:

@@ -69,7 +69,9 @@ flowchart TD
     W -- error --> R["In each database begun:<br/>tpc_rollback"]
     P -- error --> R
     D -- error --> X["Not finished:<br/>leave it to recovery"]
-    C -- "error, after trying all" --> X
+    C -- "error, after trying all" --> T["Try again through a new<br/>connection, for about 2 s"]
+    T --> F
+    T -- "still an error" --> X
 ```
 
 | Step | `transfer.py` | `Transfer.java` |
