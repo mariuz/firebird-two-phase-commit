@@ -84,7 +84,8 @@ Jaybird reports that error as `XA_HEURCOM`, "heuristically committed", and the X
 return such transactions. But `XAResource.forget()`, which should clear them, fails in Jaybird 6.0.7 with an SQL syntax
 error, and the rows cannot be deleted anyway: Firebird 3 and later answer
 `DELETE operation is not allowed for system table RDB$TRANSACTIONS`. The details are in
-[two reports about Jaybird](jaybird-reports/README.md), with a program that reproduces them.
+[the reports about Jaybird](jaybird-reports/README.md), with a program that reproduces them, and what Narayana
+makes of it.
 
 ### Never use an ID twice
 

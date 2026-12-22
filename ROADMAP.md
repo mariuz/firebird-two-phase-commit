@@ -41,8 +41,9 @@ flowchart TB
 
 ## 3. Closer to real use
 
-- [ ] An example with a transaction manager for Java, such as Narayana, in place of `Transfer.java`, with a branch
-      prepared by Python that it has to leave alone
+- [x] An example with a transaction manager for Java, Narayana, in place of `Transfer.java`, with a branch
+      prepared by Python that it has to leave alone:
+      [NarayanaTransfer.java](java/src/main/java/demo/NarayanaTransfer.java)
 - [x] An asyncio version that prepares and commits all databases in parallel: [transfer_aio.py](python/transfer_aio.py)
 - [ ] The outbox as a second sample, to compare the two
 

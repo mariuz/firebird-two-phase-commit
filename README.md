@@ -135,6 +135,7 @@ python/
   delay_proxy.py           a slower network, for the benchmark
 java/src/main/java/demo/
   Banks.java  BankXid.java  Transfer.java  Tool.java  Bench.java      the same in Java
+  NarayanaTransfer.java    the transfer with Narayana, a transaction manager, as coordinator
 tests/test_interop.py      all drivers against the same databases
 benchmark.py               the whole benchmark, for all drivers
 report.py                  turns results of bench.py into a table
@@ -172,6 +173,8 @@ every transaction in limbo that it recognises**, so do not point them at a datab
 
 A sample, not a transaction manager: it shows what one has to do. In Java, an application server or a library such
 as Narayana or Atomikos does the coordinator's part through the same `XAResource` interface.
+[NarayanaTransfer.java](java/src/main/java/demo/NarayanaTransfer.java) does the transfer that way; see
+[the how-to](docs/howto.md#with-a-transaction-manager).
 
 An independent project, not an official one of Firebird, Jaybird or pyfirebirdsql. Written with AI assistance
 (Claude). [MIT license](LICENSE).

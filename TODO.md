@@ -12,7 +12,6 @@ None at the moment. If you find one, please open an
 - [ ] Lose the connection while the answer to `prepare` or `commit` is on its way. The tests cut it just before
 - [ ] Crash during recovery, then recover again
 - [ ] Crash between the two `prepare`
-- [ ] A transaction with another format ID is left alone by recovery
 - [ ] Run `walkthrough.py` and compare its output with [internals.md](docs/internals.md)
 - [ ] The coordinator's computer disappears without closing its connections: how long does the server keep the lock?
 

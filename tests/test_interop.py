@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -42,6 +43,7 @@ PAIRS = tuple(itertools.permutations(SIDES, 2))
 # transfer_aio.py takes part where a whole transfer is made
 PROGRAMS['aio', 'transfer'] = [sys.executable, str(ROOT / 'python' / 'transfer_aio.py')]
 TRANSFER_SIDES = SIDES + ('aio',)
+NARAYANA = ['java', '-cp', JAR, 'demo.NarayanaTransfer']
 
 
 def environment(side, env=None):
@@ -74,9 +76,14 @@ def in_limbo(bank):
         bank, 'select rdb$transaction_description from rdb$transactions where rdb$transaction_state = 1')]
 
 
-def balances():
-    """Of account 1 in each bank"""
-    return tuple(query(bank, 'select balance from accounts where id = 1')[0][0] for bank in ('bank_a', 'bank_b'))
+def balances(account=1):
+    return tuple(query(bank, 'select balance from accounts where id = %d' % account)[0][0]
+                 for bank in ('bank_a', 'bank_b'))
+
+
+def formats_in_limbo():
+    """The format IDs of the transactions in limbo in both banks"""
+    return sorted(int.from_bytes(d[2:6], 'big') for bank in ('bank_a', 'bank_b') for d in in_limbo(bank))
 
 
 def new_id():
@@ -417,6 +424,64 @@ class InteropTest(unittest.TestCase):
         # the rows cannot be deleted, not even by SYSDBA
         with self.assertRaises(firebirdsql.DatabaseError):
             query('bank_a', 'delete from rdb$transactions where rdb$transaction_state = 2')
+
+
+class NarayanaTest(unittest.TestCase):
+    """NarayanaTransfer: the coordinator is a transaction manager, with its own log."""
+    def setUp(self):
+        init.init(accounts=5, balance=1000)
+        store = tempfile.TemporaryDirectory()
+        self.addCleanup(store.cleanup)
+        self.env = dict(os.environ, NARAYANA_STORE=store.name)
+
+    def narayana(self, *args, ok=True):
+        p = subprocess.run(NARAYANA + [str(a) for a in args], capture_output=True, text=True, encoding='utf-8',
+                           timeout=120, stdin=subprocess.DEVNULL, env=self.env)
+        if ok and p.returncode != 0:
+            raise AssertionError('NarayanaTransfer %s failed:\n%s%s' % (args, p.stdout, p.stderr))
+        return p
+
+    def test_transfer(self):
+        self.narayana(1, 1, 10)
+        self.assertEqual(balances(), (990, 1010))
+        p = self.narayana(1, 1, 100000, ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('nothing transferred', p.stderr)
+        self.assertEqual(balances(), (990, 1010))
+        self.assertEqual(formats_in_limbo(), [])
+
+    def test_crash_and_recover(self):
+        for point, committed, limbo in (('prepared', False, 2), ('decided', True, 2), ('half', True, 1)):
+            with self.subTest(point=point):
+                init.init(accounts=5, balance=1000)
+                p = self.narayana(1, 1, 10, '--crash', point, ok=False)
+                self.assertIn('crash: ' + point, p.stdout)
+                self.assertEqual(len(formats_in_limbo()), limbo)
+                p = self.narayana('--recover')
+                self.assertIn('left in the log: 0', p.stdout)
+                self.assertEqual(formats_in_limbo(), [])
+                self.assertEqual(balances(), (990, 1010) if committed else (1000, 1000))
+
+    def test_others_left_alone(self):
+        """Narayana recovers only its own branches, and the other programs only theirs."""
+        for crashed, recoverer, first in (('python', 'java', 'narayana'), ('java', 'python', 'other')):
+            with self.subTest(crashed=crashed, recoverer=recoverer, first=first):
+                init.init(accounts=5, balance=1000)
+                run(crashed, 'transfer', 1, 1, 10, '--crash', 'decided', ok=False)
+                self.narayana(2, 2, 10, '--crash', 'decided', ok=False)
+                narayana_format = max(formats_in_limbo())
+                self.assertEqual(formats_in_limbo(), [FORMAT_ID] * 2 + [narayana_format] * 2)
+                if first == 'narayana':
+                    self.narayana('--recover')
+                    self.assertEqual(formats_in_limbo(), [FORMAT_ID] * 2)
+                    run(recoverer, 'transfer', '--recover')
+                else:
+                    run(recoverer, 'transfer', '--recover')
+                    self.assertEqual(formats_in_limbo(), [narayana_format] * 2)
+                    self.narayana('--recover')
+                self.assertEqual(formats_in_limbo(), [])
+                self.assertEqual(balances(1), (990, 1010))
+                self.assertEqual(balances(2), (990, 1010))
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-# Two reports about Jaybird's XA recovery
+# Reports about Jaybird's XA recovery
 
 Found while testing this project with Jaybird 6.0.7. Both are reproduced by [XaRecovery.java](XaRecovery.java), which
 needs nothing but Jaybird, on Firebird 3.0.14, 4.0.7, 5.0.4 and a 6.0.0 snapshot:
@@ -55,3 +55,25 @@ were completed by the transaction manager itself, not heuristically, and the tab
 **A possible change:** on Firebird 3 and later, restrict the queries of `recover()` and `findSingleXid()` to
 `RDB$TRANSACTION_STATE = 1`. The price: a transaction that somebody resolved by hand, with `gfix` for example, would
 be reported as unknown (`XAER_NOTA`) and no longer as `XA_HEURCOM`.
+
+## 3. What Narayana makes of it
+
+Seen with Narayana 7.2.2 and [NarayanaTransfer.java](../../java/src/main/java/demo/NarayanaTransfer.java). Each
+recovery scan lists, among others, the Xids of Narayana's own transactions that an earlier scan resolved. They are not
+in its log, so it takes them for orphans of a crash before the decision, and rolls them back again:
+
+```
+WARN: ARJUNA016027: Local XARecoveryModule.xaRecovery got XA exception XAException.XA_HEURCOM
+Reason: transaction is not in limbo; transaction 31 is rolled back [SQLState:HY000, ISC error code:335544353]
+WARN: ARJUNA016006: Local XARecoveryModule.xaRecovery - forget threw exception
+org.firebirdsql.jaybird.xca.FBXAException: Dynamic SQL Error; SQL error code = -104; Unexpected end of command
+```
+
+Two warnings for every such transaction, on every scan, for good. Nothing goes wrong, but the log fills up, and with
+many rows each scan gets slower (one round trip per row).
+
+The first warning shows one more small thing: `determineLimboCompletionErrorCode()` in `FBManagedConnectionFactory`
+returns `XA_HEURCOM` both for "is committed" and for "is rolled back". The second would be `XA_HEURRB`.
+
+A branch that is committed in the usual way, by the connection that prepared it, leaves no row; there Jaybird answers
+`XAER_NOTA`, which Narayana handles well, if the resource in its log is `Serializable`.

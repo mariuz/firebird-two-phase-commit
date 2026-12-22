@@ -191,6 +191,58 @@ There are three outcomes, not two:
 
 Reporting one of the last two as an ordinary failure invites the user to do it again, and to transfer the money twice.
 
+## With a transaction manager
+
+In Java the coordinator is usually not your own code. A transaction manager, such as Narayana inside an application
+server, calls `prepare` and `commit`, keeps the decisions in its own log, and runs the recovery.
+[NarayanaTransfer.java](../java/src/main/java/demo/NarayanaTransfer.java) makes the same transfer with Narayana 7
+alone, outside a server:
+
+```java
+TransactionManager tm = com.arjuna.ats.jta.TransactionManager.transactionManager();
+tm.begin();
+Transaction transaction = tm.getTransaction();
+for (var bank : banks.entrySet()) {
+    transaction.enlistResource(new BankResource(bank.getKey(), bank.getValue().getXAResource()));
+    try (Connection connection = bank.getValue().getConnection()) {
+        Banks.addToBalance(connection, ...);
+    }
+}
+tm.commit();        // prepare in both, write the log, commit in both
+```
+
+```bash
+java -cp java/target/demo.jar demo.NarayanaTransfer 1 1 10
+java -cp java/target/demo.jar demo.NarayanaTransfer 1 1 10 --crash decided
+java -cp java/target/demo.jar demo.NarayanaTransfer --recover
+```
+
+What changes compared with `Transfer.java`:
+
+* **The decision log is a folder of files**, Narayana's object store, given by `NARAYANA_STORE`. It does not live in
+  bank_a, so it needs a backup of its own, and it must be on a disk that survives the computer.
+* **Narayana makes the transaction IDs.** Their format ID is 131077 and their branch qualifier holds the *node name*
+  of the program, `bank-demo` here. Its recovery ends only branches with its own node name, so every process that
+  shares the databases needs its own. `transfer.py` and `Transfer.java` skip every format ID but 20261. So the two
+  kinds of coordinator can work on the same databases without touching each other's transactions:
+  `test_others_left_alone` crashes both and recovers them in either order.
+* **Recovery is a scan in two passes**, with a pause between them. The first lists what is in limbo in each database,
+  through `XAResourceRecoveryHelper`, which gives Narayana a connection to each bank. The second commits what the log
+  has decided, and rolls back the prepared branches of this node that the log does not know (presumed abort).
+  Narayana waits a while before that rollback, in case the log of a transaction under way is not written yet; the
+  sample sets the wait to 0, since nothing else of its node runs at the same time. In a server the scan runs every
+  two minutes in the background.
+* **The resource must be `Serializable`.** Otherwise the log keeps only the Xid, and recovery has to find it again in
+  the list of `recover()`. A branch that was committed in the usual way leaves no row in Firebird, so after a crash
+  between the two commits the branch that went through would never be found, and Narayana would keep the transaction
+  in its log for ever. `BankResource` is serializable and only remembers the name of its bank: in recovery it
+  connects again, its `commit` gets `XAER_NOTA`, and Narayana takes that as "committed before". In a server, the
+  data source's recovery settings do this job.
+
+Jaybird's `recover()` also lists the transactions resolved by an earlier recovery, so on every scan Narayana tries to
+roll back the old ones of its node again, and logs two warnings for each. They do no harm; the reason is in
+[the reports about Jaybird](jaybird-reports/README.md#3-what-narayana-makes-of-it).
+
 ## Mistakes to avoid
 
 **Committing one participant before all are prepared.** Then a failure to prepare the next one leaves half a
