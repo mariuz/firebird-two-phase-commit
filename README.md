@@ -29,6 +29,10 @@ The Python programs also run with [firebird-driver](https://github.com/FirebirdS
 uses Firebird's own client library: set `DRIVER=firebird-driver`. It is the third side in the tests and in the benchmark.
 [How that works](docs/howto.md#with-firebird-driver).
 
+bank_b can also be a PostgreSQL database, so that one transfer changes a Firebird and a PostgreSQL database together:
+`BANK_B=postgresql://postgres:masterkey@localhost:13053/bank_b python python/transfer.py 1 2 50`.
+[How that works](docs/howto.md#firebird-and-postgresql).
+
 ## Quick start
 
 You need Docker, Python 3.10 or later, and Java 17 or later with Maven.
@@ -37,7 +41,8 @@ You need Docker, Python 3.10 or later, and Java 17 or later with Maven.
 git clone https://github.com/mariuz/firebird-two-phase-commit
 cd firebird-two-phase-commit
 
-docker compose up -d --wait                         # two Firebird servers, ports 13051 and 13052
+docker compose up -d --wait                         # two Firebird servers, ports 13051 and 13052,
+                                                    # and PostgreSQL on 13053
 
 python -m venv .venv
 . .venv/bin/activate                                # Windows: .venv\Scripts\activate

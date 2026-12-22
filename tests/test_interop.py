@@ -566,5 +566,104 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(self.states(), ['delivered'] * 20 + ['refunded'])
 
 
+POSTGRESQL = os.environ.get('BANK_PG', 'postgresql://postgres:masterkey@localhost:13053/bank_b')
+
+
+def pg(sql, *params):
+    import psycopg
+    with psycopg.connect(POSTGRESQL, autocommit=True) as con:
+        cur = con.execute(sql, params)
+        return cur.fetchall() if cur.description else None
+
+
+class PostgresqlTest(unittest.TestCase):
+    """transfer.py with bank_b on PostgreSQL: one branch in Firebird, one in PostgreSQL."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            pg('select 1')
+        except Exception as e:
+            raise unittest.SkipTest('no PostgreSQL at %s: %s' % (POSTGRESQL, e))
+        cls.env = {'BANK_B': POSTGRESQL}
+
+    def setUp(self):
+        p = subprocess.run([sys.executable, str(ROOT / 'python' / 'init.py'), '5'], capture_output=True, text=True,
+                           env=dict(os.environ, **self.env))
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+    def balances(self):
+        return (query('bank_a', 'select balance from accounts where id = 1')[0][0],
+                pg('select balance from accounts where id = 1')[0][0])
+
+    def in_limbo(self):
+        return len(in_limbo('bank_a')), len(pg('select gid from pg_prepared_xacts'))
+
+    def test_transfer(self):
+        for side in SIDES:
+            if side == 'java':
+                continue
+            with self.subTest(side=side):
+                a, b = self.balances()
+                run(side, 'transfer', 1, 1, 10, env=self.env)
+                self.assertEqual(self.balances(), (a - 10, b + 10))
+                p = run(side, 'transfer', 1, 1, 100000, ok=False, env=self.env)
+                self.assertIn('nothing transferred', p.stderr)
+                p = run(side, 'transfer', 1, 99, 10, ok=False, env=self.env)        # no account in PostgreSQL
+                self.assertIn('nothing transferred', p.stderr)
+                self.assertEqual(self.balances(), (a - 10, b + 10))
+                self.assertEqual(self.in_limbo(), (0, 0))
+
+    def test_crash_and_recover(self):
+        recoverers = [side for side in SIDES if side != 'java']
+        for crashed, recoverer in itertools.product(recoverers, repeat=2):
+            for point, committed, limbo in (('prepared', False, (1, 1)), ('decided', True, (1, 1)),
+                                            ('half', True, (0, 1))):
+                with self.subTest(crashed=crashed, recoverer=recoverer, point=point):
+                    self.setUp()
+                    p = run(crashed, 'transfer', 1, 1, 10, '--crash', point, ok=False, env=self.env)
+                    self.assertIn('crash: ' + point, p.stdout)
+                    self.assertEqual(self.in_limbo(), limbo)
+                    run(recoverer, 'transfer', '--recover', env=self.env)
+                    self.assertEqual(self.in_limbo(), (0, 0))
+                    self.assertEqual(self.balances(), (990, 1010) if committed else (1000, 1000))
+
+    def test_restart_while_prepared(self):
+        """A prepared transaction of PostgreSQL survives its restart too."""
+        if not servers_in_compose() or not compose('ps', '-q', 'bank_pg').stdout.strip():
+            self.skipTest('the servers are not those of compose.yaml')
+        run('python', 'transfer', 1, 1, 10, '--crash', 'decided', ok=False, env=self.env)
+        self.assertEqual(compose('restart', 'bank_pg').returncode, 0)
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                pg('select 1')
+                break
+            except Exception:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+        self.assertEqual(self.in_limbo(), (1, 1))
+        run('python', 'transfer', '--recover', env=self.env)
+        self.assertEqual(self.in_limbo(), (0, 0))
+        self.assertEqual(self.balances(), (990, 1010))
+
+    def test_others_left_alone(self):
+        """PostgreSQL lists the prepared transactions of every program; recovery takes only ours."""
+        import psycopg
+        con = psycopg.connect(POSTGRESQL)
+        try:
+            con.execute('update accounts set balance = balance + 1 where id = 2')
+            con.execute("prepare transaction 'another-program-1'")
+        finally:
+            con.close()
+        try:
+            run('python', 'transfer', 1, 1, 10, '--crash', 'decided', ok=False, env=self.env)
+            run('python', 'transfer', '--recover', env=self.env)
+            self.assertEqual(pg('select gid from pg_prepared_xacts'), [('another-program-1',)])
+            self.assertEqual(self.balances(), (990, 1010))
+        finally:
+            pg("rollback prepared 'another-program-1'")
+
+
 if __name__ == '__main__':
     unittest.main()

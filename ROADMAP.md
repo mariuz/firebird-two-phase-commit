@@ -51,7 +51,8 @@ flowchart TB
 ## 4. More participants
 
 - [ ] Other Firebird drivers, if they can prepare with a message
-- [ ] A transfer between Firebird and PostgreSQL, whose `PREPARE TRANSACTION` serves the same purpose
+- [x] A transfer between Firebird and PostgreSQL, whose `PREPARE TRANSACTION` serves the same purpose:
+      `transfer.py` with `BANK_B=postgresql://...`, [how it works](docs/howto.md#firebird-and-postgresql)
 
 ## Not planned
 

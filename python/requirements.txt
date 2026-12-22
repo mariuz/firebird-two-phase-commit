@@ -4,3 +4,6 @@ firebirdsql @ https://github.com/nakagami/pyfirebirdsql/archive/fb2166938735ceaa
 
 # Only for DRIVER=firebird-driver. native.py uses parts of it that may change.
 firebird-driver ==2.1.2
+
+# Only for a bank_b on PostgreSQL, see banks.py
+psycopg[binary] ==3.3.10

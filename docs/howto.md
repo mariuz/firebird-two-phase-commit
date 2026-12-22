@@ -121,6 +121,38 @@ resource.commit(xid, false);
 
 `BankXid` and `Banks` are classes of this sample.
 
+### Firebird and PostgreSQL
+
+PostgreSQL can prepare a transaction too, and [psycopg](https://www.psycopg.org/psycopg3/) has the same `tpc_*`
+methods as the Firebird drivers. So `transfer.py` makes a transfer between Firebird and PostgreSQL without a change:
+only [banks.py](../python/banks.py) connects bank_b with psycopg when `BANK_B` is a `postgresql://` URL.
+
+```bash
+export BANK_B=postgresql://postgres:masterkey@localhost:13053/bank_b
+python python/init.py                     # the accounts in PostgreSQL
+python python/transfer.py 1 2 50
+python python/transfer.py 1 2 50 --crash decided
+python python/transfer.py --recover
+```
+
+What to know:
+
+* **PostgreSQL refuses `PREPARE TRANSACTION` unless `max_prepared_transactions` is above 0.** It is 0 by default;
+  [compose.yaml](../compose.yaml) sets it to 20. It must be at least the number of transactions that can be prepared
+  at the same time.
+* **The ID is text.** psycopg turns the three parts into one string,
+  `20261_<gtrid in base64>_<bqual in base64>`, the format of PostgreSQL's JDBC driver, and `pg_prepared_xacts` shows it.
+  An ID of another program that is not in this format comes back from `tpc_recover()` with `format_id` `None`.
+* **`pg_prepared_xacts` lists the prepared transactions of every program and every database of the server.** Recovery
+  only touches those with format 20261. `test_others_left_alone` prepares one by hand with `PREPARE TRANSACTION`,
+  and checks that it is still there after recovery.
+* **The decision log and the lock stay in bank_a**, which must be Firebird.
+* A prepared transaction keeps its locks in PostgreSQL as in Firebird, and also holds back `VACUUM`: do not leave one
+  behind for long. It survives a restart of the server; `PostgresqlTest` restarts it to check.
+
+Only `transfer.py` and `init.py` work with PostgreSQL; the Java programs, `transfer_aio.py` and `outbox.py` need
+Firebird for both banks.
+
 ## The coordinator
 
 The order is what counts. From `transfer.py`:

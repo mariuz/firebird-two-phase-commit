@@ -1,11 +1,14 @@
 """Create the tables, or reset them: `python init.py [accounts] [balance]`."""
 import sys
 
-from banks import DATABASES, connect
+from banks import DATABASES, FORMAT_ID, connect, is_postgresql
 
 
 def init(accounts=100, balance=1000):
     for bank in DATABASES:
+        if is_postgresql(bank):
+            init_postgresql(bank, accounts, balance)
+            continue
         con = connect(bank)
         # Rows changed by a transaction in limbo cannot even be read, so
         # leftovers of an interrupted run have to go first.
@@ -47,6 +50,22 @@ def init(accounts=100, balance=1000):
             end""", [accounts, balance])
         con.commit()
         con.close()
+
+
+def init_postgresql(bank, accounts, balance):
+    """Only the accounts: the decision log and the lock are in bank_a."""
+    con = connect(bank)
+    for xid in con.tpc_recover():
+        if xid.format_id == FORMAT_ID:      # PostgreSQL lists those of all programs
+            con.tpc_rollback(xid)
+    cur = con.cursor()
+    cur.execute('drop table if exists accounts')
+    cur.execute("""create table accounts (
+        id integer not null primary key,
+        balance bigint not null check (balance >= 0))""")
+    cur.execute('insert into accounts select i, %s from generate_series(1, %s) as i', [balance, accounts])
+    con.commit()
+    con.close()
 
 
 if __name__ == '__main__':

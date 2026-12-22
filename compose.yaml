@@ -22,3 +22,18 @@ services:
       <<: *env
       FIREBIRD_DATABASE: bank_b.fdb
     ports: ["127.0.0.1:13052:3050"]
+  # bank_b on PostgreSQL instead, for a transfer between the two kinds of server:
+  # BANK_B=postgresql://postgres:masterkey@localhost:13053/bank_b, see python/banks.py.
+  # Prepared transactions are off unless max_prepared_transactions is set.
+  bank_pg:
+    image: postgres:${POSTGRES_VERSION:-17}
+    command: ["postgres", "-c", "max_prepared_transactions=20"]
+    environment:
+      POSTGRES_PASSWORD: masterkey
+      POSTGRES_DB: bank_b
+    ports: ["127.0.0.1:13053:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "bank_b"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
