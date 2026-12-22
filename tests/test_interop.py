@@ -44,6 +44,9 @@ PAIRS = tuple(itertools.permutations(SIDES, 2))
 PROGRAMS['aio', 'transfer'] = [sys.executable, str(ROOT / 'python' / 'transfer_aio.py')]
 TRANSFER_SIDES = SIDES + ('aio',)
 NARAYANA = ['java', '-cp', JAR, 'demo.NarayanaTransfer']
+PROGRAMS['python', 'outbox'] = [sys.executable, str(ROOT / 'python' / 'outbox.py')]
+PROGRAMS['native', 'outbox'] = PROGRAMS['python', 'outbox']
+OUTBOX_SIDES = tuple(side for side in SIDES if side != 'java')
 
 
 def environment(side, env=None):
@@ -482,6 +485,85 @@ class NarayanaTest(unittest.TestCase):
                 self.assertEqual(formats_in_limbo(), [])
                 self.assertEqual(balances(1), (990, 1010))
                 self.assertEqual(balances(2), (990, 1010))
+
+
+class OutboxTest(unittest.TestCase):
+    """outbox.py: the same transfer without two-phase commit."""
+    def setUp(self):
+        init.init(accounts=5, balance=1000)
+
+    def states(self):
+        return [row[0].strip() for row in query('bank_a', 'select state from outbox order by id')]
+
+    def test_send_and_deliver(self):
+        for side in OUTBOX_SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                run(side, 'outbox', 'send', 1, 1, 10)
+                self.assertEqual(balances(), (990, 1000))       # on its way
+                self.assertIn('1 message(s), 10 on the way', run(side, 'outbox', 'pending').stdout)
+                self.assertIn('credited', run(side, 'outbox', 'deliver').stdout)
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(self.states(), ['delivered'])
+                self.assertEqual(run(side, 'outbox', 'deliver').stdout, '')     # nothing left
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+
+    def test_send_refused(self):
+        p = run('python', 'outbox', 'send', 1, 1, 100000, ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('nothing sent', p.stderr)
+        self.assertEqual(self.states(), [])
+        self.assertEqual(balances(), (1000, 1000))
+
+    def test_receiver_away(self):
+        """Sending needs only bank_a; the messages wait for bank_b."""
+        away = {'BANK_B': 'localhost:1:/nowhere.fdb'}
+        run('python', 'outbox', 'send', 1, 1, 10, env=away)
+        p = run('python', 'outbox', 'deliver', ok=False, env=away)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('1 message(s) wait', p.stderr)
+        self.assertEqual(self.states(), ['pending'])
+        run('python', 'outbox', 'deliver')
+        self.assertEqual(balances(), (990, 1010))
+
+    def test_crash_after_receive(self):
+        """Delivered again after a crash, credited once."""
+        for crashed, deliverer in list(itertools.permutations(OUTBOX_SIDES, 2)) or [('python', 'python')]:
+            with self.subTest(crashed=crashed, deliverer=deliverer):
+                init.init(accounts=5, balance=1000)
+                run(crashed, 'outbox', 'send', 1, 1, 10)
+                p = run(crashed, 'outbox', 'deliver', '--crash', 'received', ok=False)
+                self.assertIn('crash: received', p.stdout)
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(self.states(), ['pending'])
+                run(deliverer, 'outbox', 'deliver')
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(self.states(), ['delivered'])
+
+    def test_refund(self):
+        """bank_b has no account 99: the money goes back."""
+        run('python', 'outbox', 'send', 1, 99, 10)
+        self.assertEqual(balances(), (990, 1000))
+        self.assertIn('refused', run('python', 'outbox', 'deliver').stdout)
+        self.assertEqual(balances(), (1000, 1000))
+        self.assertEqual(self.states(), ['refunded'])
+        run('python', 'outbox', 'deliver')          # once only
+        self.assertEqual(balances(), (1000, 1000))
+
+    def test_two_deliverers(self):
+        """At the same time: every message is credited once."""
+        for i in range(20):
+            run('python', 'outbox', 'send', 1 + i % 5, 1 + i % 5, 1)
+        run('python', 'outbox', 'send', 1, 99, 5)
+        deliverers = [subprocess.Popen(PROGRAMS[side, 'outbox'] + ['deliver'], stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True, env=environment(side))
+                      for side in (OUTBOX_SIDES * 2)[:2]]
+        for p in deliverers:
+            p.communicate(timeout=60)
+        run('python', 'outbox', 'deliver')          # what the two left, if anything
+        self.assertEqual(query('bank_a', 'select sum(balance) from accounts')[0][0], 5000 - 20)
+        self.assertEqual(query('bank_b', 'select sum(balance) from accounts')[0][0], 5000 + 20)
+        self.assertEqual(self.states(), ['delivered'] * 20 + ['refunded'])
 
 
 if __name__ == '__main__':

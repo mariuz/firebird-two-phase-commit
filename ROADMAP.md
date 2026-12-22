@@ -45,7 +45,8 @@ flowchart TB
       prepared by Python that it has to leave alone:
       [NarayanaTransfer.java](java/src/main/java/demo/NarayanaTransfer.java)
 - [x] An asyncio version that prepares and commits all databases in parallel: [transfer_aio.py](python/transfer_aio.py)
-- [ ] The outbox as a second sample, to compare the two
+- [x] The outbox as a second sample, to compare the two: [outbox.py](python/outbox.py) and
+      [the comparison](docs/howto.md#without-two-phase-commit-the-outbox)
 
 ## 4. More participants
 

@@ -129,6 +129,7 @@ python/
   native.py                firebird-driver with the same methods
   transfer.py              the coordinator: transfer, decision log, recovery
   transfer_aio.py          the same with asyncio, every step in both databases at once
+  outbox.py                the same transfer without two-phase commit, to compare
   tool.py                  single steps
   walkthrough.py           shows what is sent and stored at each step
   bench.py                 benchmark
@@ -164,7 +165,7 @@ every release, [another one](.github/workflows/benchmark.yml) runs the whole ben
 version locally: `docker compose down -v`, then `FIREBIRD_VERSION=4 docker compose up -d --wait`.
 
 `BANK_A` and `BANK_B` (`host:port:path`), `FB_USER` and `FB_PASSWORD` point both sides to other databases.
-**The tests and `init.py` drop and recreate the tables `accounts`, `tpc_decisions` and `tpc_coordinator`, and `init.py` rolls back
+**The tests and `init.py` drop and recreate the tables `accounts`, `tpc_decisions`, `tpc_coordinator`, `outbox` and `inbox`, and `init.py` rolls back
 every transaction in limbo that it recognises**, so do not point them at a database you care about.
 
 `docker compose down -v` removes everything.

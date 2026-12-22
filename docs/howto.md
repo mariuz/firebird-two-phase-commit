@@ -243,6 +243,58 @@ Jaybird's `recover()` also lists the transactions resolved by an earlier recover
 roll back the old ones of its node again, and logs two warnings for each. They do no harm; the reason is in
 [the reports about Jaybird](jaybird-reports/README.md#3-what-narayana-makes-of-it).
 
+## Without two-phase commit: the outbox
+
+When the second database may change a little later, there is a simpler way. [outbox.py](../python/outbox.py) does
+the same transfer with ordinary transactions only:
+
+```bash
+python python/outbox.py send 1 1 10       # bank_a: debit, and a message in the table outbox
+python python/outbox.py pending           # 1 message(s), 10 on the way
+python python/outbox.py deliver           # bank_b: credit, and the message in the table inbox
+```
+
+```mermaid
+sequenceDiagram
+    participant S as send
+    participant A as bank_a
+    participant D as deliver
+    participant B as bank_b
+    S->>A: debit account, insert into outbox
+    S->>A: commit
+    D->>A: pending messages?
+    D->>B: seen this message? if not: credit, insert into inbox
+    D->>B: commit
+    D->>A: mark it delivered
+    D->>A: commit
+```
+
+Each step is one ordinary transaction in one database. What makes it safe:
+
+* **The debit and the message are one transaction.** There is no money taken without a message, and no message
+  without the money.
+* **A message can be delivered twice.** If `deliver` crashes after bank_b's commit, the message is still pending, and
+  the next run hands it over again. bank_b looks it up in `inbox` first and gives the same answer as the first time,
+  without adding the money again. The primary key of `inbox` keeps two deliverers at the same time from crediting it
+  twice.
+* **There is no undo, only compensation.** When bank_b refuses (here: there is no such account), it notes the refusal
+  in `inbox`, and `deliver` gives the money back in bank_a, in the same transaction that marks the message.
+
+How the two compare in this sample:
+
+| | Two-phase commit (`transfer.py`) | Outbox (`outbox.py`) |
+|---|---|---|
+| when bank_b changes | at the same moment as bank_a | later, when `deliver` runs |
+| while bank_b is down | no transfer at all | transfers are sent; they wait |
+| a refusal by bank_b | nothing happens anywhere | the money goes out and comes back |
+| money in neither account | only after a crash, until recovery | between every send and its delivery |
+| rows locked in limbo after a crash | yes, until recovery | never |
+| what is needed | prepared transactions, a decision log, a coordinator that comes back | a table in each database, a deliverer that runs again |
+| what the receiver must do | nothing special | recognise a message it has seen |
+
+`OutboxTest` in the tests shows each of these points: a crash after the credit, bank_b out of reach, a refund, and
+two deliverers at once.
+
 ## Mistakes to avoid
 
 **Committing one participant before all are prepared.** Then a failure to prepare the next one leaves half a

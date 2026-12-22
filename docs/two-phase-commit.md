@@ -284,7 +284,8 @@ flowchart TD
 * **Is a delay acceptable?** Write the change *and* a message about it in one ordinary transaction, and have a
   separate process deliver the message to the other database, repeating it until it succeeds. The receiver has to
   recognise a message it has already seen. This "outbox" needs no prepared transactions, and a database that is down
-  does not block the other.
+  does not block the other. [outbox.py](../python/outbox.py) does the same transfer that way, and
+  [the how-to](howto.md#without-two-phase-commit-the-outbox) compares the two.
 * Two-phase commit is right when several databases have to change together, at once, and you control a coordinator
   that is always restarted.
 
