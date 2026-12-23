@@ -9,8 +9,7 @@ None at the moment. If you find one, please open an
 
 ## Tests
 
-- [ ] Run `walkthrough.py` and compare its output with [internals.md](docs/internals.md)
-- [ ] The coordinator's computer disappears without closing its connections: how long does the server keep the lock?
+None at the moment.
 
 ## Benchmark
 

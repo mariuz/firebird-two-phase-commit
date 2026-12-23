@@ -5,6 +5,7 @@ tables of the demo. firebird-driver is left out if it finds no client library.
 """
 import itertools
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -112,6 +113,7 @@ class Proxy:
         self.server = (host, int(port))
         self.sockets = []
         self.losing = False
+        self.frozen = False
         self.listener = socket.create_server(('127.0.0.1', 0))
         self.env = {bank.upper(): '127.0.0.1:%d:%s' % (self.listener.getsockname()[1], self.path)}
         threading.Thread(target=self.accept, daemon=True).start()
@@ -130,12 +132,15 @@ class Proxy:
     def copy(self, source, target, answer):
         try:
             while data := source.recv(65536):
+                if self.frozen:
+                    return
                 if answer and self.losing:
                     self.losing = False
                     self.drop()             # the request got through, its answer does not
                     return
                 target.sendall(data)
-            target.shutdown(socket.SHUT_WR)
+            if not self.frozen:
+                target.shutdown(socket.SHUT_WR)
         except OSError:
             pass
 
@@ -158,6 +163,11 @@ class Proxy:
         sockets, self.sockets = self.sockets, []
         self._close(sockets)
 
+    def freeze(self):
+        """The computer of the program vanishes: nothing gets through any more, and the
+        server is not told either, as when a machine loses its power or its network."""
+        self.frozen = True
+
     def lose_next_answer(self):
         """The next request reaches the server; then the line drops before the answer."""
         self.losing = True
@@ -174,6 +184,18 @@ def transfer_paused(side, point, meanwhile, env=None):
         out, err = p.communicate('\n', timeout=60)
     assert paused.strip() == 'paused: ' + point, paused + out + err
     return p.returncode, out, err
+
+
+def disconnect_others(bank):
+    """What an administrator does: end every other connection with DELETE FROM MON$ATTACHMENTS."""
+    con = connect(bank)
+    try:
+        cur = con.cursor()
+        cur.execute('delete from mon$attachments where mon$attachment_id <> current_connection '
+                    'and mon$remote_address is not null')
+        con.commit()
+    finally:
+        con.close()
 
 
 def transfer_with_lost_bank(side, bank, point, how='cut'):
@@ -363,6 +385,35 @@ class InteropTest(unittest.TestCase):
                 self.assertEqual(balances(), (990, 1010))
                 self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 
+    def test_coordinator_vanishes(self):
+        """Its connections stay open on the server: the lock is held, until an
+        administrator ends them."""
+        for side in TRANSFER_SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                proxies = [Proxy(bank) for bank in DATABASES]
+                env = {k: v for proxy in proxies for k, v in proxy.env.items()}
+                with subprocess.Popen(PROGRAMS[side, 'transfer'] + ['1', '1', '10', '--pause', 'decided'],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True, env=environment(side, env)) as p:
+                    self.assertEqual(p.stdout.readline().strip(), 'paused: decided')
+                    for proxy in proxies:
+                        proxy.freeze()
+                    p.kill()
+                try:
+                    p = run(side, 'transfer', '--recover', ok=False)
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn('cannot get the lock', p.stderr)
+                    for bank in DATABASES:
+                        disconnect_others(bank)
+                    run(side, 'transfer', '--recover')
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (990, 1010))
+                    self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+                finally:
+                    for proxy in proxies:
+                        proxy.cut()
+
     def test_crash_between_prepares(self):
         """One branch prepared, the other not: recovery rolls it back."""
         for crashed, recoverer in PAIRS:
@@ -475,6 +526,51 @@ class InteropTest(unittest.TestCase):
                 run(side, 'transfer', '--recover')
                 self.assertEqual(balances(), (990, 1010))
                 self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_walkthrough(self):
+        """What docs/internals.md says about the output of walkthrough.py."""
+        p = subprocess.run([sys.executable, str(ROOT / 'python' / 'walkthrough.py')], capture_output=True, text=True,
+                           encoding='utf-8', timeout=120, env=environment('python'))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        steps, step = {}, None
+        for line in p.stdout.splitlines():
+            if line.startswith('    '):
+                key, _, value = line.strip().partition('  ')
+                steps[step].setdefault(key.strip(), []).append(value.strip())
+            elif line.strip():
+                step = line.strip()
+                steps[step] = {}
+
+        def limbo(rows):
+            return [int(t) for t in re.findall(r'transaction (\d+) state 1', rows)]
+
+        work = steps['After the work']
+        self.assertEqual(work['sent'], ['bank_a op_transaction, bank_b op_transaction'])
+        self.assertEqual(work['others see'], ['bank_a: 1000', 'bank_b: 1000'])
+
+        prepared = steps['bank_b prepared']
+        self.assertEqual(prepared['sent'], ['bank_b op_prepare2'])
+        self.assertTrue(all(limbo(rows) for rows in prepared['stored']))
+        self.assertEqual(prepared['others see'], ['bank_a: 1000', 'bank_b: 1000'])     # the owner is connected
+
+        committed = steps['bank_a committed']
+        self.assertEqual(committed['sent'], ['bank_a op_commit'])
+        self.assertEqual(limbo(committed['stored'][0]), [])                         # the row is deleted
+        self.assertNotIn('transaction %d ' % limbo(prepared['stored'][0])[0], committed['stored'][0])
+        self.assertEqual(committed['others see'], ['bank_a: 990', 'bank_b: 1000'])  # 10 are nowhere
+
+        lost = steps['Both prepared, connections lost']
+        numbers = [limbo(rows)[0] for rows in lost['stored']]
+        self.assertEqual(lost['others see'], ['%s: ERROR record from transaction %d is stuck in limbo' % (bank, n)
+                                              for bank, n in zip(('bank_a', 'bank_b'), numbers)])
+
+        recovered = steps['bank_a recovered']
+        self.assertEqual(recovered['sent'], ['bank_a op_transaction, bank_a op_rollback, bank_a op_reconnect, '
+                                             'bank_a op_commit'])
+        self.assertIn('transaction %d state 2' % numbers[0], recovered['stored'][0])    # this time the row stays
+        self.assertEqual(recovered['others see'][0], 'bank_a: 980')
+        self.assertIn('stuck in limbo', recovered['others see'][1])
+        self.assertEqual(steps['bank_b recovered']['others see'], ['bank_a: 980', 'bank_b: 1020'])
 
     def test_resolved_are_kept(self):
         """Firebird keeps a row for every recovered transaction. Jaybird 6.0.7

@@ -229,8 +229,9 @@ bank_a recovered
 ```
 
 The comments on the right were added here, steps were left out, and so were the rows of older transactions. The first
-two operations of the recovery are the short transaction in which pyfirebirdsql looks up the ID. Your transaction numbers
-will be different.
+two operations of the recovery are a short transaction in which pyfirebirdsql checks that the transaction is still in
+limbo. Your transaction numbers will be different. `test_walkthrough` runs the program and checks each of these points,
+on every Firebird version of the tests.
 
 ## What it costs
 

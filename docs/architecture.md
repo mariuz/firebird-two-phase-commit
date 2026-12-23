@@ -137,8 +137,38 @@ sequenceDiagram
 * **A crash releases the lock**, because the server rolls back the transaction of a lost connection. A lock file, or a
   column "running", would stay.
 * **The timeout of 5 seconds** gives the server time to notice a crash. If the computer of the coordinator disappears
-  without closing its connections, it can take much longer.
+  without closing its connections, it takes much longer, see below.
 * The lock is in the same database as the decision log. Without `bank_a` nothing can be decided anyway.
+
+### When the coordinator's computer disappears
+
+A program that crashes is noticed at once: its operating system closes the connections. A computer that loses its power
+or its network closes nothing, and the server keeps the connection, its transaction and the lock until TCP keepalive
+gives up on it. Measured by cutting the network of a coordinator that had written its decision, with
+`net.ipv4.tcp_keepalive_time=10`, `intvl=5`, `probes=3` in the containers of the servers:
+
+| | lock free after | |
+|---|---:|---|
+| Firebird 5.0.4 | 22 s | about 10 + 3 × 5 seconds, as the settings say |
+| Firebird 6.0.0 snapshot | 25 s | |
+| deleting the connections from `MON$ATTACHMENTS` | 1 s | on both versions |
+
+With the default of Linux, 7200 seconds and 9 probes 75 seconds apart, that is more than two hours; we did not wait
+for it. Until then recovery stops with `cannot get the lock`, and the rows of the transfer stay
+[stuck in limbo](internals.md#reading-a-record-of-a-transaction-in-limbo). On Firebird 6 the lost connection also
+holds on to its prepared transaction in `bank_b`: `op_reconnect` answers `transaction is in use`
+([internals.md](internals.md#recovery-reconnect)).
+
+Two ways out:
+
+* **Lower the keepalive time of the database servers**, for example to a minute or two. On Linux with the `sysctl`s
+  above, on Windows with `KeepAliveTime` in the registry.
+* **End the connections by hand**, once it is certain that the coordinator is gone: as SYSDBA or the owner,
+  `delete from mon$attachments where mon$attachment_id = ...` in each database, then run recovery. Doing it to a
+  coordinator that is still alive breaks its transfer; recovery will finish that one too, since the decision log decides.
+
+`test_coordinator_vanishes` keeps the connections of a paused transfer open on the servers while the program is killed,
+checks that recovery cannot get the lock, ends the connections and recovers, for every program.
 
 ## Design decisions
 
