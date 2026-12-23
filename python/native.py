@@ -48,6 +48,9 @@ class Transaction:
         return Cursor(self.con, self.manager)
 
     def tpc_begin(self, xid):
+        if self.manager.is_active():
+            # begin() would end it with the default action of firebird-driver: a commit
+            raise firebird.driver.InterfaceError('a transaction is still active: commit or roll back first')
         self.manager.begin()
         self.xid = to_xid(xid)
 

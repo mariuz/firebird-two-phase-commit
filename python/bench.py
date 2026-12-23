@@ -121,14 +121,13 @@ class Bench:
             return (parts[0] + (time.perf_counter() - t0 - sum(p for p in parts if p is not None)),) + parts[1:]
 
     def roll_back(self, scenario):
+        """After a conflict. An error here ends the run: going on could commit
+        what was meant to be rolled back."""
         for con in [self.a] if scenario.startswith('one_db') else [self.a, self.b]:
-            try:
-                if '_tpc' in scenario:
-                    con.tpc_rollback()
-                else:
-                    con.rollback()
-            except ERRORS:
-                pass                                    # it had not begun
+            if '_tpc' in scenario:
+                con.tpc_rollback()
+            else:
+                con.rollback()
 
     def try_transfer(self, scenario):
         # in either direction, so that no account runs dry. In the order of the
@@ -197,9 +196,11 @@ def set_barrier(b):
     barrier = b
 
 
-def client(accounts, scenarios, seconds, rounds, rows):
+def client(accounts, scenarios, seconds, rounds, rows, check_total=None, first=False):
     """A process of its own for each client: threads would share one interpreter
-    lock and measure that. All clients do the same scenario at the same time."""
+    lock and measure that. All clients do the same scenario at the same time.
+    With check_total, the total balance, the first client checks it after each
+    scenario, so that a change can be traced to it."""
     try:
         bench = Bench(accounts, rows)
         runs = {scenario: [] for scenario in scenarios}
@@ -210,6 +211,12 @@ def client(accounts, scenarios, seconds, rounds, rows):
             for scenario in scenarios:
                 barrier.wait(120)
                 runs[scenario].append(bench.run(scenario, seconds))
+                if check_total is not None:
+                    barrier.wait(120)                   # all of them are done with it
+                    if first and total() != check_total:
+                        raise SystemExit('the total balance changed in %s: %d -> %d' % (
+                            scenario, check_total, total()))
+                    barrier.wait(120)
         bench.close()
         return runs
     except Exception:
@@ -265,8 +272,9 @@ def bench_transfers(args):
     before = total()
     context = multiprocessing.get_context('spawn')
     with ProcessPoolExecutor(args.clients, context, set_barrier, (context.Barrier(args.clients),)) as pool:
-        futures = [pool.submit(client, accounts, scenarios, args.seconds, args.rounds, args.rows)
-                   for accounts in ranges]
+        futures = [pool.submit(client, accounts, scenarios, args.seconds, args.rounds, args.rows,
+                               before if args.shared else None, i == 0)
+                   for i, accounts in enumerate(ranges)]
         clients = [f.result() for f in futures]
     if total() != before:
         raise SystemExit('the total balance changed: %d -> %d' % (before, total()))
