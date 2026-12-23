@@ -173,9 +173,9 @@ class Proxy:
         self.losing = True
 
 
-def transfer_paused(side, point, meanwhile, env=None):
+def transfer_paused(side, point, meanwhile, env=None, options=()):
     """Transfer 10, and call meanwhile() at this point."""
-    with subprocess.Popen(PROGRAMS[side, 'transfer'] + ['1', '1', '10', '--pause', point],
+    with subprocess.Popen(PROGRAMS[side, 'transfer'] + ['1', '1', '10', '--pause', point] + list(options),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                           env=environment(side, env)) as p:
         paused = p.stdout.readline()
@@ -198,10 +198,10 @@ def disconnect_others(bank):
         con.close()
 
 
-def transfer_with_lost_bank(side, bank, point, how='cut'):
+def transfer_with_lost_bank(side, bank, point, how='cut', options=()):
     """Transfer 10, and lose the connections to one bank at this point."""
     proxy = Proxy(bank)
-    return transfer_paused(side, point, getattr(proxy, how), proxy.env)
+    return transfer_paused(side, point, getattr(proxy, how), proxy.env, options)
 
 
 def compose(*args):
@@ -442,6 +442,48 @@ class InteropTest(unittest.TestCase):
                     self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
                     self.assertEqual(balances(), (990, 1010) if committed else (1000, 1000))
                     self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_parallel_and_batch(self):
+        """--batch 3 keeps up to three decisions, and the next recovery deletes them."""
+        for side in SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                for count in (1, 2, 3, 1):
+                    p = run(side, 'transfer', 1, 1, 10, '--parallel', '--batch', 3)
+                    self.assertIn('transferred 10', p.stdout)
+                    self.assertEqual(len(query('bank_a', 'select gtrid from tpc_decisions')), count)
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (960, 1040))
+                run(side, 'transfer', '--recover')                  # without --batch: all at once
+                self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_parallel_crash(self):
+        """Both prepared at the same time, then a crash: the others recover it."""
+        for crashed, recoverer in PAIRS:
+            for point, committed in (('prepared', False), ('decided', True)):
+                with self.subTest(crashed=crashed, recoverer=recoverer, point=point):
+                    init.init(accounts=5, balance=1000)
+                    p = run(crashed, 'transfer', 1, 1, 10, '--parallel', '--crash', point, ok=False)
+                    self.assertIn('crash: ' + point, p.stdout)
+                    self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (1, 1))
+                    run(recoverer, 'transfer', '--recover')
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (990, 1010) if committed else (1000, 1000))
+
+    def test_parallel_commit_tried_again(self):
+        """As test_commit_tried_again, with both commits at the same time."""
+        for side in SIDES:
+            for bank in ('bank_a', 'bank_b'):
+                with self.subTest(side=side, bank=bank):
+                    init.init(accounts=5, balance=1000)
+                    status, out, err = transfer_with_lost_bank(side, bank, 'decided', how='drop',
+                                                               options=['--parallel'])
+                    self.assertEqual(status, 0, err)
+                    self.assertIn('transferred 10', out)
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (990, 1010))
+                    # The connection of the log to bank_a was lost too: the next recovery deletes the decision
+                    self.assertEqual(len(query('bank_a', 'select gtrid from tpc_decisions')), int(bank == 'bank_a'))
 
     def test_commit_tried_again(self):
         """The line drops after the decision and is back at once: the transfer

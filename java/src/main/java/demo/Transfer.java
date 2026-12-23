@@ -23,6 +23,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * A transfer between two databases with two-phase commit, and its recovery: the same as transfer.py, with the same
@@ -31,6 +35,7 @@ import java.util.UUID;
  * java -cp target/demo.jar demo.Transfer &lt;from account&gt; &lt;to account&gt; &lt;amount&gt;
  * java -cp target/demo.jar demo.Transfer --recover
  * </pre>
+ * {@code --parallel} and {@code --batch N} as in transfer.py.
  * The other options and the exit status are explained in transfer.py.
  * In an application server a transaction manager does all this.
  */
@@ -103,6 +108,20 @@ public final class Transfer {
             execute("delete from tpc_decisions where gtrid = ?", gtrid);
         }
 
+        /** In one transaction. */
+        void forgetAll(Set<String> gtrids) throws SQLException {
+            connection.setAutoCommit(false);
+            try (PreparedStatement statement = connection.prepareStatement("delete from tpc_decisions where gtrid = ?")) {
+                for (String gtrid : gtrids) {
+                    statement.setString(1, gtrid);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } finally {
+                connection.setAutoCommit(true);     // rolls back what is not committed
+            }
+        }
+
         Set<String> decided() throws SQLException {
             Set<String> gtrids = new HashSet<>();
             try (Statement statement = connection.createStatement();
@@ -115,6 +134,41 @@ public final class Transfer {
         @Override
         public void close() {
             closeQuietly(xaConnection);
+        }
+    }
+
+    /** What the command line asks for besides the transfer. */
+    private static final class Options {
+        boolean parallel;
+        int batch = 1;
+    }
+
+    private interface BranchAction {
+        void run(XAResource resource, Xid xid) throws XAException;
+    }
+
+    /** The action for all branches at the same time. Returns the exceptions by branch qualifier. */
+    private static Map<String, XAException> atOnce(Map<XAResource, Xid> branches, BranchAction action)
+            throws InterruptedException {
+        ExecutorService pool = Executors.newFixedThreadPool(branches.size());
+        try {
+            Map<Xid, Future<?>> futures = new LinkedHashMap<>();
+            branches.forEach((resource, xid) -> futures.put(xid, pool.submit(() -> {
+                action.run(resource, xid);
+                return null;
+            })));
+            Map<String, XAException> failed = new LinkedHashMap<>();
+            for (var future : futures.entrySet()) {
+                try {
+                    future.getValue().get();
+                } catch (ExecutionException e) {
+                    if (!(e.getCause() instanceof XAException xa)) throw new IllegalStateException(e.getCause());
+                    failed.put(new String(future.getKey().getBranchQualifier(), StandardCharsets.UTF_8), xa);
+                }
+            }
+            return failed;
+        } finally {
+            pool.shutdown();
         }
     }
 
@@ -163,7 +217,7 @@ public final class Transfer {
     }
 
     private static String transfer(Map<String, XAConnection> banks, DecisionLog log,
-            int fromAccount, int toAccount, long amount, Trouble trouble) throws Exception {
+            int fromAccount, int toAccount, long amount, Trouble trouble, Options options) throws Exception {
         String gtrid = UUID.randomUUID().toString();        // the same for all branches of this transfer
         Map<XAResource, Xid> begun = new LinkedHashMap<>();
         try {
@@ -175,8 +229,11 @@ public final class Transfer {
                 work(bank, xid, from ? fromAccount : toAccount, from ? -amount : amount);
             }
             trouble.at("working");
+            if (options.parallel) {                         // first phase
+                for (XAException e : atOnce(begun, XAResource::prepare).values()) throw e;
+            }
             boolean first = true;
-            for (var branch : begun.entrySet()) {           // first phase
+            for (var branch : options.parallel ? Map.<XAResource, Xid>of().entrySet() : begun.entrySet()) {
                 branch.getKey().prepare(branch.getValue());
                 if (first) trouble.at("between-prepares");
                 first = false;
@@ -203,13 +260,16 @@ public final class Transfer {
         }
         trouble.at("decided");
 
-        Map<String, Exception> failed = new LinkedHashMap<>();
-        for (var branch : begun.entrySet()) {               // second phase
+        Map<String, Exception> failed = new LinkedHashMap<>();   // a failed commit is not a "no", only a "not yet"
+        if (options.parallel) {                             // second phase
+            failed.putAll(atOnce(begun, (resource, xid) -> resource.commit(xid, false)));
+        }
+        for (var branch : options.parallel ? Map.<XAResource, Xid>of().entrySet() : begun.entrySet()) {
             try {
                 branch.getKey().commit(branch.getValue(), false);
             } catch (XAException e) {
                 String name = new String(branch.getValue().getBranchQualifier(), StandardCharsets.UTF_8);
-                failed.put(name, e);                        // not a "no", only a "not yet"
+                failed.put(name, e);
             }
             trouble.at("half");
         }
@@ -230,10 +290,12 @@ public final class Transfer {
                     .map(f -> f.getKey() + ": " + message(f.getValue())).toList();
             throw new Unfinished("decided, but not committed everywhere: " + String.join("; ", problems));
         }
-        try {
-            log.forget(gtrid);
-        } catch (SQLException e) {
-            // the transfer is complete, and recovery will tidy up
+        if (options.batch == 1) {
+            try {
+                log.forget(gtrid);
+            } catch (SQLException e) {
+                // the transfer is complete, and recovery will tidy up
+            }
         }
         return gtrid;
     }
@@ -269,11 +331,11 @@ public final class Transfer {
      * @return the problems by bank
      */
     static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log) throws SQLException {
-        return recover(banks, log, new Trouble());
+        return recover(banks, log, new Trouble(), 1);
     }
 
-    private static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log, Trouble trouble)
-            throws SQLException {
+    private static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log, Trouble trouble,
+            int batch) throws SQLException {
         Set<String> decided = log.decided();
         Map<String, String> problems = new LinkedHashMap<>();
         for (String name : List.of("bank_a", "bank_b")) {
@@ -284,9 +346,9 @@ public final class Transfer {
                 problems.put(name, message(e));             // go on with the others
             }
         }
-        if (problems.isEmpty()) {
+        if (problems.isEmpty() && decided.size() >= batch) {
             // Every branch is resolved. Otherwise the decisions are still needed.
-            for (String gtrid : decided) log.forget(gtrid);
+            log.forgetAll(decided);
         }
         return problems;
     }
@@ -331,7 +393,7 @@ public final class Transfer {
     }
 
     /** Returns the exit status. */
-    private static int run(boolean onlyRecover, List<Integer> numbers, Trouble trouble) {
+    private static int run(boolean onlyRecover, List<Integer> numbers, Trouble trouble, Options options) {
         CoordinatorLock lock;
         try {
             lock = new CoordinatorLock();
@@ -341,7 +403,7 @@ public final class Transfer {
         }
         Map<String, XAConnection> banks = new LinkedHashMap<>();
         try (lock; DecisionLog log = new DecisionLog()) {
-            Map<String, String> problems = recover(banks, log, trouble);
+            Map<String, String> problems = recover(banks, log, trouble, options.batch);
             problems.forEach((name, problem) ->
                     System.err.println("recovery not complete, " + name + ": " + problem));
             if (!problems.isEmpty()) {
@@ -350,7 +412,7 @@ public final class Transfer {
             }
             if (!onlyRecover) {
                 int from = numbers.get(0), to = numbers.get(1), amount = numbers.get(2);
-                String gtrid = transfer(banks, log, from, to, amount, trouble);
+                String gtrid = transfer(banks, log, from, to, amount, trouble, options);
                 System.out.printf("transferred %d (%s)%n", amount, gtrid);
                 printBalance(banks, "bank_a", from);
                 printBalance(banks, "bank_b", to);
@@ -369,6 +431,7 @@ public final class Transfer {
 
     public static void main(String[] args) {
         Trouble trouble = new Trouble();
+        Options options = new Options();
         boolean onlyRecover = false;
         List<Integer> numbers = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -376,6 +439,8 @@ public final class Transfer {
             case "--crash" -> trouble.crash = args[++i];
             case "--pause" -> trouble.pause = args[++i];
             case "--recover" -> onlyRecover = true;
+            case "--parallel" -> options.parallel = true;
+            case "--batch" -> options.batch = Integer.parseInt(args[++i]);
             default -> numbers.add(Integer.valueOf(args[i]));
             }
         }
@@ -383,6 +448,14 @@ public final class Transfer {
             System.err.println("give two accounts and an amount, or --recover");
             System.exit(2);
         }
-        System.exit(run(onlyRecover, numbers, trouble));
+        if (options.batch < 1) {
+            System.err.println("--batch needs a number from 1");
+            System.exit(2);
+        }
+        if (options.parallel && ("between-prepares".equals(trouble.crash) || "half".equals(trouble.crash))) {
+            System.err.println("--crash " + trouble.crash + " has no meaning with --parallel");
+            System.exit(2);
+        }
+        System.exit(run(onlyRecover, numbers, trouble, options));
     }
 }

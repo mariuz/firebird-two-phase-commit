@@ -107,6 +107,19 @@ one program is paused, the other one refuses to start: only one coordinator may 
 The exit status is 0 if everything is done, 1 if nothing was transferred or recovery is not complete, and 3 if the
 transfer is not finished.
 
+### Faster
+
+Two options do what the [benchmark](docs/benchmark.md) found to save the most time, in both programs:
+
+```console
+$ python python/transfer.py 1 2 50 --parallel --batch 100
+```
+
+`--parallel` prepares both databases at the same time, and commits them at the same time. `--batch 100` leaves the
+decision of a finished transfer in the log, and the recovery at the start of a later run deletes them when there are 100,
+in one transaction. Neither weakens the guarantee: a decision that stays only means that recovery finds nothing to do
+for it. `--crash between-prepares` and `--crash half` have no meaning with `--parallel`.
+
 ### One step at a time
 
 `tool.py` and `demo.Tool` have the same commands. One global transaction, with a branch prepared by each driver

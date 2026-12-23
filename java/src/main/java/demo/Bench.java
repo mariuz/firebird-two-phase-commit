@@ -1,6 +1,7 @@
 package demo;
 
 import javax.sql.XAConnection;
+import javax.transaction.xa.XAException;
 import javax.transaction.xa.XAResource;
 import javax.transaction.xa.Xid;
 import java.io.OutputStream;
@@ -31,7 +32,8 @@ import java.util.stream.IntStream;
  * What two-phase commit costs, with Jaybird. The scenarios are explained in bench.py, which does the same with
  * pyfirebirdsql. An object of this class is one client.
  * <pre>
- * java -cp target/demo.jar demo.Bench [--scenarios a,b] [--clients 1] [--seconds 3] [--rounds 3] [--json file]
+ * java -cp target/demo.jar demo.Bench [--scenarios a,b] [--clients 1] [--seconds 3] [--rounds 3]
+ *                                    [--shared N] [--rows N] [--json file]
  * java -cp target/demo.jar demo.Bench --recovery &lt;number of transfers&gt; [--json file]
  * </pre>
  */
@@ -69,7 +71,14 @@ public final class Bench {
         }
     }
 
-    private record Run(List<long[]> samples, double seconds) {
+    private record Run(List<long[]> samples, double seconds, int conflicts) {
+    }
+
+    /** An update failed: another client changed the same row. */
+    private static final class Conflict extends Exception {
+        Conflict(Throwable cause) {
+            super(cause);
+        }
     }
 
     private interface Action {
@@ -91,12 +100,35 @@ public final class Bench {
     private final String runId = UUID.randomUUID().toString().replace("-", "");
     private final int firstAccount;
     private final int accounts;
+    private final int rows;
+    private int conflicts;
     private int counter;
     private int decisions;      // not deleted yet
 
-    private Bench(int firstAccount, int accounts) throws Exception {
+    private Bench(int firstAccount, int accounts, int rows) throws Exception {
         this.firstAccount = firstAccount;
         this.accounts = accounts;
+        this.rows = rows;
+    }
+
+    /** Accounts of this client, different ones, in ascending order. */
+    private int[] pick(int count) {
+        return ThreadLocalRandom.current().ints(firstAccount, firstAccount + accounts).distinct().limit(count)
+                .sorted().toArray();
+    }
+
+    /** One transfer, made again after a conflict; the failed tries count as work. */
+    private long[] transfer(String scenario) throws Exception {
+        long start = System.nanoTime();
+        while (true) {
+            try {
+                long[] parts = tryTransfer(scenario);
+                parts[0] += System.nanoTime() - start - Arrays.stream(parts).sum();
+                return parts;
+            } catch (Conflict e) {
+                conflicts++;
+            }
+        }
     }
 
     /** Do something with every database, one after the other or at the same time. */
@@ -123,21 +155,34 @@ public final class Bench {
         decisions = 0;
     }
 
-    /** One transfer; returns the time each part of it took, in the order of PARTS, in nanoseconds. */
-    private long[] transfer(String scenario) throws Exception {
+    /** One try; returns the time each part of it took, in the order of PARTS, in nanoseconds. */
+    private long[] tryTransfer(String scenario) throws Exception {
         var random = ThreadLocalRandom.current();
-        // in either direction, so that no account runs dry
+        // in either direction, so that no account runs dry. In the order of the accounts, so that two transfers
+        // cannot wait for each other in one database.
         long amount = random.nextInt(1, 6) * (random.nextBoolean() ? 1 : -1);
-        int offset = random.nextInt(accounts);
-        int first = firstAccount + offset;
-        int second = firstAccount + (offset + random.nextInt(1, accounts)) % accounts;      // another one
+        int[] firsts, seconds;
+        if (rows == 1) {
+            int offset = random.nextInt(accounts);
+            firsts = new int[] {firstAccount + offset};
+            seconds = new int[] {firstAccount + (offset + random.nextInt(1, accounts)) % accounts};   // another one
+        } else {
+            firsts = pick(rows);
+            seconds = pick(rows);
+        }
         boolean oneDb = scenario.startsWith("one_db");
 
         if (!scenario.contains("_tpc")) {
             Bank other = oneDb ? a : b;
             long t0 = System.nanoTime();
-            a.add(first, -amount);
-            other.add(second, amount);
+            try {
+                for (int first : firsts) a.add(first, -amount);
+                for (int second : seconds) other.add(second, amount);
+            } catch (SQLException e) {
+                a.connection.rollback();
+                b.connection.rollback();
+                throw new Conflict(e);
+            }
             long t1 = System.nanoTime();
             a.connection.commit();
             if (!oneDb) b.connection.commit();
@@ -154,8 +199,25 @@ public final class Bench {
             xids[i] = BankXid.of(gtrid, "bank_" + i);
             banks[i].resource.start(xids[i], XAResource.TMNOFLAGS);
         }
-        xaA.add(first, -amount);
-        other.add(second, amount);
+        try {
+            for (int first : firsts) xaA.add(first, -amount);
+            for (int second : seconds) other.add(second, amount);
+        } catch (SQLException e) {
+            // Only here: an error in the two phases is no conflict, and must not be hidden
+            for (int i = 0; i < banks.length; i++) {
+                try {
+                    banks[i].resource.end(xids[i], XAResource.TMFAIL);
+                } catch (XAException e2) {
+                    // marked for rollback only: rolled back below all the same
+                }
+                try {
+                    banks[i].resource.rollback(xids[i]);
+                } catch (XAException e2) {
+                    e.addSuppressed(e2);
+                }
+            }
+            throw new Conflict(e);
+        }
         for (int i = 0; i < banks.length; i++) banks[i].resource.end(xids[i], XAResource.TMSUCCESS);
         long t1 = System.nanoTime();
         each(banks.length, i -> banks[i].resource.prepare(xids[i]), parallel);
@@ -184,7 +246,9 @@ public final class Bench {
         long end = start + (long) (seconds * 1e9);
         while (System.nanoTime() < end) samples.add(transfer(scenario));
         deleteDecisions();
-        return new Run(samples, (System.nanoTime() - start) / 1e9);
+        int counted = conflicts;
+        conflicts = 0;
+        return new Run(samples, (System.nanoTime() - start) / 1e9, counted);
     }
 
     private static String query(String bank, String sql) throws SQLException {
@@ -233,17 +297,19 @@ public final class Bench {
                     samples.stream().mapToDouble(s -> s[part] / 1e6).average().orElse(0)));
         }
         String partsJson = "{" + String.join(", ", parts) + "}";
-        System.out.printf(Locale.ROOT, "%-24s %8.1f/s  median %7.3f ms  p95 %7.3f ms  %s%n",
-                scenario, rate, median(ms), p95(ms), partsJson);
+        int conflicts = clients.stream().flatMap(List::stream).mapToInt(Run::conflicts).sum();
+        System.out.printf(Locale.ROOT, "%-24s %8.1f/s  median %7.3f ms  p95 %7.3f ms  %s  %d conflicts%n",
+                scenario, rate, median(ms), p95(ms), partsJson, conflicts);
         return String.format(Locale.ROOT, "  \"%s\": {\"per_second\": %.1f, \"median_ms\": %.3f, \"p95_ms\": %.3f, "
-                + "\"parts_ms\": %s, \"transfers\": %d}", scenario, rate, median(ms), p95(ms), partsJson, ms.length);
+                + "\"parts_ms\": %s, \"transfers\": %d, \"conflicts\": %d}",
+                scenario, rate, median(ms), p95(ms), partsJson, ms.length, conflicts);
     }
 
     /** One client: a thread, in step with the others. */
-    private static Map<String, List<Run>> client(int firstAccount, int accounts, List<String> scenarios,
+    private static Map<String, List<Run>> client(int firstAccount, int accounts, int rows, List<String> scenarios,
             double seconds, int rounds, CyclicBarrier barrier) throws Exception {
         try {
-            Bench bench = new Bench(firstAccount, accounts);
+            Bench bench = new Bench(firstAccount, accounts, rows);
             Map<String, List<Run>> runs = new LinkedHashMap<>();
             for (String scenario : scenarios) {         // warm up
                 barrier.await(120, TimeUnit.SECONDS);
@@ -262,17 +328,18 @@ public final class Bench {
         }
     }
 
-    private static String benchTransfers(List<String> scenarios, int clients, double seconds, int rounds)
-            throws Exception {
+    private static String benchTransfers(List<String> scenarios, int clients, double seconds, int rounds,
+            int shared, int rows) throws Exception {
         if (!SCENARIOS.containsAll(scenarios)) throw new IllegalArgumentException("no such scenario: " + scenarios);
         long before = total();
-        int size = ACCOUNTS / clients;
+        int size = shared > 0 ? shared : ACCOUNTS / clients;
+        if (rows > size) throw new IllegalArgumentException("--rows " + rows + " needs as many accounts for each client");
         CyclicBarrier barrier = new CyclicBarrier(clients);
         ExecutorService pool = Executors.newFixedThreadPool(clients);
         List<Future<Map<String, List<Run>>>> futures = new ArrayList<>();
         for (int i = 0; i < clients; i++) {
-            int first = i * size + 1;
-            futures.add(pool.submit(() -> client(first, size, scenarios, seconds, rounds, barrier)));
+            int first = shared > 0 ? 1 : i * size + 1;
+            futures.add(pool.submit(() -> client(first, size, rows, scenarios, seconds, rounds, barrier)));
         }
         List<Map<String, List<Run>>> results = new ArrayList<>();
         for (var future : futures) results.add(future.get());
@@ -281,8 +348,9 @@ public final class Bench {
         for (String scenario : scenarios) {
             summaries.add(summary(scenario, results.stream().map(r -> r.get(scenario)).toList(), rounds));
         }
-        return String.format(Locale.ROOT, "\"clients\": %d, \"seconds\": %s, \"rounds\": %d, \"scenarios\": {%n%s%n}",
-                clients, seconds, rounds, String.join(",\n", summaries));
+        return String.format(Locale.ROOT, "\"clients\": %d, \"seconds\": %s, \"rounds\": %d, \"shared\": %d, "
+                + "\"rows\": %d, \"scenarios\": {%n%s%n}", clients, seconds, rounds, shared, rows,
+                String.join(",\n", summaries));
     }
 
     /** See bench_recovery() in bench.py. */
@@ -346,6 +414,8 @@ public final class Bench {
         double seconds = 3;
         int rounds = 3;
         int recovery = 0;
+        int shared = 0;
+        int rows = 1;
         String json = null;
         for (int i = 0; i + 1 < args.length; i += 2) {
             switch (args[i]) {
@@ -354,13 +424,15 @@ public final class Bench {
             case "--seconds" -> seconds = Double.parseDouble(args[i + 1]);
             case "--rounds" -> rounds = Integer.parseInt(args[i + 1]);
             case "--recovery" -> recovery = Integer.parseInt(args[i + 1]);
+            case "--shared" -> shared = Integer.parseInt(args[i + 1]);
+            case "--rows" -> rows = Integer.parseInt(args[i + 1]);
             case "--json" -> json = args[i + 1];
             default -> throw new IllegalArgumentException(args[i]);
             }
         }
         String result;
         try {
-            result = recovery > 0 ? benchRecovery(recovery) : benchTransfers(scenarios, clients, seconds, rounds);
+            result = recovery > 0 ? benchRecovery(recovery) : benchTransfers(scenarios, clients, seconds, rounds, shared, rows);
         } catch (Exception e) {
             e.printStackTrace();
             System.exit(1);         // other threads may still be running

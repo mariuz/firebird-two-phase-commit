@@ -179,7 +179,8 @@ checks that recovery cannot get the lock, ends the connections and recovers, for
 | presumed abort | a failed transfer needs no entry | write down both outcomes |
 | a UUID as gtrid | unique without coordination; [reuse causes trouble](interoperability.md#never-use-an-id-twice) | a number from a generator |
 | the bank's name as branch qualifier | the log and the tools stay readable | a number |
-| prepare one after the other | short code | in parallel, which saves time with distant servers |
+| prepare one after the other, by default | short code, and each crash point means one thing | `--parallel`, which saves time with distant servers |
+| delete a decision at once, by default | the log stays empty, easy to read | `--batch N`: one transaction for N decisions |
 
 The price of the log in `bank_a`: when that server is down, nothing can be decided or recovered. A transfer needs both
 servers anyway, but recovery in `bank_b` has to wait.

@@ -3,7 +3,13 @@
     python transfer.py <from account> <to account> <amount>
     python transfer.py --recover
 
-The first account is in bank_a, the second one in bank_b. This program is the
+    --parallel      prepare both databases at the same time, and commit them
+    --batch N       leave the decision in the log after the transfer; recovery
+                    deletes the decisions of finished transfers once there are
+                    N of them, in one transaction. 1, the default, deletes it at once.
+
+The two options save time as in the benchmark (docs/benchmark.md), and do not
+weaken the guarantee. The first account is in bank_a, the second one in bank_b. This program is the
 coordinator: it decides whether the transfer is committed, and it alone.
 
 Exit status: 0 done, 1 nothing transferred or recovery incomplete, 3 the
@@ -25,6 +31,7 @@ import os
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from banks import DATABASES, ERRORS, FORMAT_ID, add_to_balance, balance, connect, cursor_with_lock_timeout
 
@@ -90,6 +97,14 @@ class DecisionLog:
     def forget(self, gtrid):
         self._execute('delete from tpc_decisions where gtrid = ?', gtrid)
 
+    def forget_all(self, gtrids):
+        """In one transaction."""
+        cur = self.con.cursor()
+        for gtrid in gtrids:
+            cur.execute('delete from tpc_decisions where gtrid = ?', [gtrid])
+        cur.close()
+        self.con.commit()
+
     def decided(self):
         cur = self.con.cursor()
         cur.execute('select gtrid from tpc_decisions')
@@ -137,7 +152,14 @@ class Trouble:
             os._exit(1)     # no clean-up at all, as in a real crash
 
 
-def transfer(banks, log, from_account, to_account, amount, trouble):
+def at_once(items, action):
+    """action(item) for all items at the same time. Returns the exceptions by item."""
+    with ThreadPoolExecutor(len(items)) as pool:
+        futures = {item: pool.submit(action, item) for item in items}
+    return {item: f.exception() for item, f in futures.items() if f.exception() is not None}
+
+
+def transfer(banks, log, from_account, to_account, amount, trouble, parallel=False, batch=1):
     gtrid = str(uuid.uuid4())       # the same for all branches of this transfer
     begun = []
     try:
@@ -147,7 +169,10 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
         add_to_balance(banks['bank_a'], from_account, -amount)
         add_to_balance(banks['bank_b'], to_account, amount)
         trouble.at('working')
-        for i, con in enumerate(begun):                 # first phase
+        if parallel:                                    # first phase
+            for e in at_once(begun, lambda con: con.tpc_prepare()).values():
+                raise e
+        for i, con in enumerate([] if parallel else begun):
             con.tpc_prepare()
             if i == 0:
                 trouble.at('between-prepares')
@@ -169,12 +194,17 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
         raise Unfinished('the decision may not have been written: ' + message(e))
     trouble.at('decided')
 
-    failed = {}
-    for name, con in banks.items():                     # second phase
+    failed = {}                     # a failed commit is not a "no", only a "not yet"
+    if parallel:                                        # second phase
+        failed = at_once(list(banks), lambda name: banks[name].tpc_commit())
+        for e in failed.values():
+            if not isinstance(e, ERRORS):
+                raise e
+    for name, con in ({} if parallel else banks).items():
         try:
             con.tpc_commit()
         except ERRORS as e:
-            failed[name] = e        # not a "no", only a "not yet"
+            failed[name] = e
         trouble.at('half')
     for pause in RETRY_AFTER:
         if not failed:
@@ -189,14 +219,15 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
     if failed:
         raise Unfinished('decided, but not committed everywhere: '
                          + '; '.join('%s: %s' % (name, message(e)) for name, e in failed.items()))
-    try:
-        log.forget(gtrid)
-    except ERRORS:
-        pass                        # the transfer is complete, and recovery will tidy up
+    if batch == 1:
+        try:
+            log.forget(gtrid)
+        except ERRORS:
+            pass                    # the transfer is complete, and recovery will tidy up
     return gtrid
 
 
-def recover(log, trouble=None):
+def recover(log, trouble=None, batch=1):
     """Finish what an interrupted run left behind. The caller must hold the
     CoordinatorLock. Returns the connections, and the problems by bank."""
     decided = log.decided()
@@ -217,10 +248,9 @@ def recover(log, trouble=None):
                     trouble.at('recovering')
         except ERRORS as e:
             problems[name] = message(e)                 # go on with the others
-    if not problems:
+    if not problems and len(decided) >= batch:
         # Every branch is resolved. Otherwise the decisions are still needed.
-        for gtrid in decided:
-            log.forget(gtrid)
+        log.forget_all(decided)
     return banks, problems
 
 
@@ -230,9 +260,15 @@ def main():
     parser.add_argument('--recover', action='store_true', help='only finish interrupted transfers')
     parser.add_argument('--crash', choices=['between-prepares', 'prepared', 'decided', 'half', 'recovering'])
     parser.add_argument('--pause', choices=['working', 'prepared', 'decided'])
+    parser.add_argument('--parallel', action='store_true', help='both databases at the same time')
+    parser.add_argument('--batch', type=int, default=1, metavar='N', help='delete the decisions N at a time')
     args = parser.parse_args()
     if len(args.transfer) != (0 if args.recover else 3):
         parser.error('give two accounts and an amount, or --recover')
+    if args.batch < 1:
+        parser.error('--batch needs a number from 1')
+    if args.parallel and args.crash in ('between-prepares', 'half'):
+        parser.error('--crash %s has no meaning with --parallel' % args.crash)
 
     try:
         lock = CoordinatorLock()
@@ -242,14 +278,14 @@ def main():
     try:
         log = DecisionLog()
         trouble = Trouble(args.crash, args.pause)
-        banks, problems = recover(log, trouble)
+        banks, problems = recover(log, trouble, args.batch)
         for name, problem in problems.items():
             print('recovery not complete, %s: %s' % (name, problem), file=sys.stderr)
         if problems:
             raise SystemExit(1 if args.recover else 'nothing transferred: all databases are needed')
         if not args.recover:
             from_account, to_account, amount = args.transfer
-            gtrid = transfer(banks, log, from_account, to_account, amount, trouble)
+            gtrid = transfer(banks, log, from_account, to_account, amount, trouble, args.parallel, args.batch)
             print('transferred %d (%s)' % (amount, gtrid))
             for name, account in (('bank_a', from_account), ('bank_b', to_account)):
                 try:

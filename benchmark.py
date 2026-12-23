@@ -2,6 +2,8 @@
 
     transfers   eight ways to make a transfer, one client
     clients     several clients at the same time
+    contention  several clients that compete for the same accounts
+    size        larger transactions
     delay       a slower network between the client and the servers
     recovery    many transactions left in limbo
 
@@ -31,12 +33,15 @@ DRIVERS = {
     'Jaybird': ['java', '-cp', str(ROOT / 'java' / 'target' / 'demo.jar'), 'demo.Bench'],
 }
 CLIENT_SCENARIOS = 'two_db,two_db_tpc_log,two_db_tpc_log_both'
+SHARED_ACCOUNTS = 10
+SIZE_SCENARIOS = CLIENT_SCENARIOS
 DELAY_SCENARIOS = 'two_db,two_db_tpc_log,two_db_tpc_log_parallel,two_db_tpc_log_both'
 PROXY_PORTS = {'bank_a': 13061, 'bank_b': 13062}
 
-FULL = {'transfers': (3, 3), 'variants': (2, 2), 'clients': (1, 2, 4, 8), 'delay': (0, 2, 5, 10),
-        'recovery': (10, 50, 100, 200, 400)}
-QUICK = {'transfers': (0.3, 1), 'variants': (0.3, 1), 'clients': (1, 2), 'delay': (0, 5), 'recovery': (5, 10)}
+FULL = {'transfers': (3, 3), 'variants': (2, 2), 'clients': (1, 2, 4, 8), 'contention': (1, 2, 4, 8),
+        'size': (1, 10, 50), 'delay': (0, 2, 5, 10), 'recovery': (10, 50, 100, 200, 400)}
+QUICK = {'transfers': (0.3, 1), 'variants': (0.3, 1), 'clients': (1, 2), 'contention': (1, 2), 'size': (1, 10),
+         'delay': (0, 5), 'recovery': (5, 10)}
 
 
 def bench_databases():
@@ -114,12 +119,22 @@ def main():
             result = bench(driver, databases, *timing['transfers'])
             entry = {key: result[key] for key in ('driver', 'version', 'runtime', 'server')}
             entry['transfers'] = result['scenarios']
-            entry['clients'], entry['delay'], entry['recovery'] = [], [], []
+            entry['clients'], entry['contention'], entry['size'], entry['delay'], entry['recovery'] = [], [], [], [], []
             for clients in plan['clients']:
                 print('== %s: %d clients' % (driver, clients), flush=True)
                 result = bench(driver, databases, '--scenarios', CLIENT_SCENARIOS, '--clients', clients,
                                *timing['variants'])
                 entry['clients'].append({'clients': clients, 'scenarios': result['scenarios']})
+            for clients in plan['contention']:
+                print('== %s: %d clients on %d accounts' % (driver, clients, SHARED_ACCOUNTS), flush=True)
+                result = bench(driver, databases, '--scenarios', CLIENT_SCENARIOS, '--clients', clients,
+                               '--shared', SHARED_ACCOUNTS, *timing['variants'])
+                entry['contention'].append({'clients': clients, 'accounts': SHARED_ACCOUNTS,
+                                            'scenarios': result['scenarios']})
+            for rows in plan['size']:
+                print('== %s: %d accounts in each database' % (driver, rows), flush=True)
+                result = bench(driver, databases, '--scenarios', SIZE_SCENARIOS, '--rows', rows, *timing['variants'])
+                entry['size'].append({'rows': rows, 'scenarios': result['scenarios']})
             for round_trip in plan['delay']:
                 print('== %s: round trip %g ms longer' % (driver, round_trip), flush=True)
                 with slow_network(databases, round_trip) as addresses:
