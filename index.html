@@ -77,6 +77,21 @@ neither, from Python with pyfirebirdsql and firebird-driver, and from Java with 
 rows. They do share the machine with the servers.</p>
 <div id="clients"></div>
 
+<section id="contention-section">
+<h2>Clients that compete for the same accounts</h2>
+<p>The same, but all clients use the same <span id="shared">10</span> accounts in each database. A client that changes a
+row another one has changed waits until that transaction ends; two-phase commit keeps its rows locked through the prepare,
+the decision log and the commit. A conflict is a transfer that Firebird refused, and that the client made again.</p>
+<div id="contention"></div>
+</section>
+
+<section id="size-section">
+<h2>Larger transactions</h2>
+<p>One client; each transfer changes this many accounts in each database. Median time of a transfer: the two phases and the
+log cost the same however much a transaction does, so they weigh less in larger ones.</p>
+<div id="size"></div>
+</section>
+
 <h2>A slower network</h2>
 <p>Median time of a transfer when every round trip between the client and the servers takes longer. The steeper the line,
 the more round trips a transfer needs.</p>
@@ -152,10 +167,10 @@ function legend(entries) {
   return el('div', {class: 'legend'}, ...entries.map(([name, color]) =>
     el('span', {}, el('i', {style: 'background:' + color}), name)));
 }
-function table(head, rows) {
+function table(head, rows, summary = 'Show the numbers') {
   const t = el('table', {}, el('tr', {}, ...head.map(h => el('th', {scope: 'col'}, h))),
     ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, String(c))))));
-  return el('details', {}, el('summary', {}, 'Show the numbers'), el('div', {class: 'scroll'}, t));
+  return el('details', {}, el('summary', {}, summary), el('div', {class: 'scroll'}, t));
 }
 function niceTicks(max, count = 4) {
   const raw = max / count, power = 10 ** Math.floor(Math.log10(raw));
@@ -252,7 +267,7 @@ addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = re
 function show(run, server) {
   drawings.length = 0;
   const drivers = server.drivers, driverLegend = () => legend(drivers.map(d => [d.driver, COLORS[d.driver]]));
-  for (const id of ['tiles', 'transfers', 'parts', 'clients', 'delay', 'recovery']) $(id).replaceChildren();
+  for (const id of ['tiles', 'transfers', 'parts', 'clients', 'contention', 'size', 'delay', 'recovery']) $(id).replaceChildren();
 
   $('about').replaceChildren(`Firebird ${server.firebird}, ${drivers.map(d => `${d.driver} ${d.version} on ${d.runtime}`).join(', ')}, `
     + `${server.cpus} processors. ${server.transfers.seconds} seconds for each bar, ${server.transfers.rounds} times. ${run.date}, `,
@@ -301,6 +316,22 @@ function show(run, server) {
       xs.flatMap((x, k) => drivers.map(d => [x, d.driver, ...list.map(s => d[key][k].scenarios[s][field])]))));
   };
   multiples('clients', 'clients', 'clients', 'per_second', 'clients', x => x === 1 ? '1 client' : x + ' clients', '/s');
+  // Not in the runs before v1.3.0
+  const contention = drivers.every(d => d.contention?.length), size = drivers.every(d => d.size?.length);
+  $('contention-section').hidden = !contention;
+  $('size-section').hidden = !size;
+  if (contention) {
+    $('shared').textContent = drivers[0].contention[0].accounts;
+    multiples('contention', 'contention', 'clients', 'per_second', 'clients', x => x === 1 ? '1 client' : x + ' clients', '/s');
+    const list = Object.keys(drivers[0].contention[0].scenarios);
+    $('contention').append(table(['clients', 'Driver', ...list.map(s => FULL_NAMES[s] + ', conflicts per 100 transfers')],
+      drivers[0].contention.flatMap((p, k) => drivers.map(d => [p.clients, d.driver, ...list.map(s => {
+        const r = d.contention[k].scenarios[s];
+        return digits(100 * (r.conflicts ?? 0) / r.transfers);
+      })])), 'Show the conflicts'));
+  }
+  if (size) multiples('size', 'size', 'rows', 'median_ms', 'accounts changed in each database',
+    x => x === 1 ? '1 account in each database' : x + ' accounts in each database', ' ms');
   multiples('delay', 'delay', 'round_trip_ms', 'median_ms', 'added to each round trip, ms', x => `round trip ${x} ms longer`, ' ms');
 
   const counts = drivers[0].recovery.map(r => r.transfers);
