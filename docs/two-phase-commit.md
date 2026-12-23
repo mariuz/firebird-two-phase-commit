@@ -139,13 +139,17 @@ its decision log. The option `--crash` stops the program at each of these points
 | Crash | In the decision log | In limbo | Recovery | Result |
 |---|---|---|---|---|
 | before the first `prepare` | nothing | nothing; the server rolls back | nothing to do | no transfer |
-| between the two `prepare` | nothing | the first one | roll it back | no transfer |
+| `--crash between-prepares` | nothing | the first one | roll it back | no transfer |
 | `--crash prepared` | nothing | both | roll back both | no transfer |
 | `--crash decided` | the transfer | both | commit both | transfer complete |
 | `--crash half` | the transfer | one, the other is committed | commit the one left | transfer complete |
 | after the last `commit` | the transfer | nothing | remove the entry | transfer complete |
 
 No line ends with half a transfer.
+
+Recovery itself can be interrupted too (`--crash recovering`, after the first branch it ends). It is simply run again:
+a decision stays in the log until every branch of it is committed, and a branch that is already ended is no longer in
+limbo. `test_crash_during_recovery` checks this for every pair of drivers.
 
 ### Crash before the decision
 
@@ -200,8 +204,8 @@ sequenceDiagram
 | a database | before its `prepare` | the coordinator gets an error and rolls back the others |
 | a database | after its `prepare` | the transaction is still in limbo when the server is back; recovery ends it |
 | the coordinator's connection to the log | while the decision is written | it may have been written or not. The coordinator must neither commit nor roll back; recovery reads the log and does the right thing |
-| the network | during `prepare` | the coordinator cannot know whether it succeeded. It rolls back; if it did succeed, recovery finds the transaction and rolls it back |
-| the network | during `commit` | the coordinator cannot know either. The decision stands: if the transaction is still in limbo, recovery commits it; if not, it was committed |
+| the network | during `prepare` | the coordinator cannot know whether it succeeded. It rolls back; if it did succeed, recovery finds the transaction and rolls it back (`test_answer_to_prepare_lost`) |
+| the network | during `commit` | the coordinator cannot know either. The decision stands: if the transaction is still in limbo, the next try or recovery commits it; if not, it was committed (`test_answer_to_commit_lost`) |
 | the coordinator, for good | after `prepare` | the databases wait for ever. An administrator has to [resolve it by hand](operations.md) |
 
 The last line is the known weakness of two-phase commit: the participants depend on the coordinator coming back.

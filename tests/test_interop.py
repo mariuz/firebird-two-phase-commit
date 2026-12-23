@@ -111,6 +111,7 @@ class Proxy:
         host, port, self.path = DATABASES[bank].split(':', 2)
         self.server = (host, int(port))
         self.sockets = []
+        self.losing = False
         self.listener = socket.create_server(('127.0.0.1', 0))
         self.env = {bank.upper(): '127.0.0.1:%d:%s' % (self.listener.getsockname()[1], self.path)}
         threading.Thread(target=self.accept, daemon=True).start()
@@ -123,13 +124,16 @@ class Proxy:
                 return
             server = socket.create_connection(self.server)
             self.sockets += [client, server]
-            for a, b in ((client, server), (server, client)):
-                threading.Thread(target=self.copy, args=(a, b), daemon=True).start()
+            for a, b, answer in ((client, server, False), (server, client, True)):
+                threading.Thread(target=self.copy, args=(a, b, answer), daemon=True).start()
 
-    @staticmethod
-    def copy(source, target):
+    def copy(self, source, target, answer):
         try:
             while data := source.recv(65536):
+                if answer and self.losing:
+                    self.losing = False
+                    self.drop()             # the request got through, its answer does not
+                    return
                 target.sendall(data)
             target.shutdown(socket.SHUT_WR)
         except OSError:
@@ -153,6 +157,10 @@ class Proxy:
         """The connections of now are lost, new ones get through."""
         sockets, self.sockets = self.sockets, []
         self._close(sockets)
+
+    def lose_next_answer(self):
+        """The next request reaches the server; then the line drops before the answer."""
+        self.losing = True
 
 
 def transfer_paused(side, point, meanwhile, env=None):
@@ -323,6 +331,65 @@ class InteropTest(unittest.TestCase):
                     self.assertEqual((len(in_limbo(bank)), len(in_limbo(other))), (1, 0))
                     run(side, 'transfer', '--recover')
                     self.assertEqual(balances(), (990, 1010))
+                    self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_answer_to_prepare_lost(self):
+        """bank_b prepared, but the coordinator does not know: the rest is
+        rolled back, and recovery rolls back bank_b."""
+        for side in TRANSFER_SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                proxy = Proxy('bank_b')
+                status, out, err = transfer_paused(side, 'working', proxy.lose_next_answer, proxy.env)
+                self.assertEqual(status, 1, out + err)
+                self.assertIn('nothing transferred', err)
+                self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (0, 1))
+                run(side, 'transfer', '--recover')
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (1000, 1000))
+
+    def test_answer_to_commit_lost(self):
+        """The commit of bank_b got through, its answer did not: the try
+        through a new connection finds nothing left to do."""
+        for side in TRANSFER_SIDES:
+            with self.subTest(side=side):
+                init.init(accounts=5, balance=1000)
+                proxy = Proxy('bank_b')
+                status, out, err = transfer_paused(side, 'decided', proxy.lose_next_answer, proxy.env)
+                self.assertFalse(proxy.losing, 'no answer was lost')
+                self.assertEqual(status, 0, out + err)
+                self.assertIn('transferred 10', out)
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (990, 1010))
+                self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
+
+    def test_crash_between_prepares(self):
+        """One branch prepared, the other not: recovery rolls it back."""
+        for crashed, recoverer in PAIRS:
+            with self.subTest(crashed=crashed, recoverer=recoverer):
+                init.init(accounts=5, balance=1000)
+                p = run(crashed, 'transfer', 1, 1, 10, '--crash', 'between-prepares', ok=False)
+                self.assertIn('crash: between-prepares', p.stdout)
+                self.assertEqual((len(in_limbo('bank_a')), len(in_limbo('bank_b'))), (1, 0))
+                run(recoverer, 'transfer', '--recover')
+                self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                self.assertEqual(balances(), (1000, 1000))
+
+    def test_crash_during_recovery(self):
+        """Recovery can be interrupted and run again: the decision stays until
+        every branch is ended."""
+        for crashed, recoverer in PAIRS:
+            for point, committed in (('prepared', False), ('decided', True)):
+                with self.subTest(crashed=crashed, recoverer=recoverer, point=point):
+                    init.init(accounts=5, balance=1000)
+                    run(crashed, 'transfer', 1, 1, 10, '--crash', point, ok=False)
+                    p = run(recoverer, 'transfer', '--recover', '--crash', 'recovering', ok=False)
+                    self.assertIn('crash: recovering', p.stdout)
+                    self.assertEqual(len(in_limbo('bank_a') + in_limbo('bank_b')), 1)
+                    self.assertEqual(len(query('bank_a', 'select gtrid from tpc_decisions')), int(committed))
+                    run(crashed, 'transfer', '--recover')
+                    self.assertEqual(in_limbo('bank_a') + in_limbo('bank_b'), [])
+                    self.assertEqual(balances(), (990, 1010) if committed else (1000, 1000))
                     self.assertEqual(query('bank_a', 'select gtrid from tpc_decisions'), [])
 
     def test_commit_tried_again(self):

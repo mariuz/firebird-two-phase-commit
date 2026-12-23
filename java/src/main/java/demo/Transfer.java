@@ -175,8 +175,11 @@ public final class Transfer {
                 work(bank, xid, from ? fromAccount : toAccount, from ? -amount : amount);
             }
             trouble.at("working");
+            boolean first = true;
             for (var branch : begun.entrySet()) {           // first phase
                 branch.getKey().prepare(branch.getValue());
+                if (first) trouble.at("between-prepares");
+                first = false;
             }
         } catch (Exception e) {
             for (var branch : begun.entrySet()) {
@@ -266,13 +269,18 @@ public final class Transfer {
      * @return the problems by bank
      */
     static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log) throws SQLException {
+        return recover(banks, log, new Trouble());
+    }
+
+    private static Map<String, String> recover(Map<String, XAConnection> banks, DecisionLog log, Trouble trouble)
+            throws SQLException {
         Set<String> decided = log.decided();
         Map<String, String> problems = new LinkedHashMap<>();
         for (String name : List.of("bank_a", "bank_b")) {
             try {
                 banks.put(name, Banks.connect(name));
-                recover(name, banks.get(name).getXAResource(), decided);
-            } catch (SQLException | XAException e) {
+                recover(name, banks.get(name).getXAResource(), decided, trouble);
+            } catch (SQLException | XAException | IOException e) {
                 problems.put(name, message(e));             // go on with the others
             }
         }
@@ -283,7 +291,8 @@ public final class Transfer {
         return problems;
     }
 
-    private static void recover(String name, XAResource resource, Set<String> decided) throws XAException {
+    private static void recover(String name, XAResource resource, Set<String> decided, Trouble trouble)
+            throws XAException, IOException {
         for (Xid xid : resource.recover(XAResource.TMSTARTRSCAN | XAResource.TMENDRSCAN)) {
             if (xid.getFormatId() != Banks.FORMAT_ID) continue;     // not ours
             String gtrid = new String(xid.getGlobalTransactionId(), StandardCharsets.UTF_8);
@@ -300,6 +309,7 @@ public final class Transfer {
                 throw e;
             }
             System.out.println(name + (commit ? ": committed " : ": rolled back ") + gtrid);
+            trouble.at("recovering");
         }
     }
 
@@ -331,7 +341,7 @@ public final class Transfer {
         }
         Map<String, XAConnection> banks = new LinkedHashMap<>();
         try (lock; DecisionLog log = new DecisionLog()) {
-            Map<String, String> problems = recover(banks, log);
+            Map<String, String> problems = recover(banks, log, trouble);
             problems.forEach((name, problem) ->
                     System.err.println("recovery not complete, " + name + ": " + problem));
             if (!problems.isEmpty()) {

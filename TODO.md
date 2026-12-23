@@ -9,9 +9,6 @@ None at the moment. If you find one, please open an
 
 ## Tests
 
-- [ ] Lose the connection while the answer to `prepare` or `commit` is on its way. The tests cut it just before
-- [ ] Crash during recovery, then recover again
-- [ ] Crash between the two `prepare`
 - [ ] Run `walkthrough.py` and compare its output with [internals.md](docs/internals.md)
 - [ ] The coordinator's computer disappears without closing its connections: how long does the server keep the lock?
 

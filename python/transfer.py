@@ -15,6 +15,8 @@ connection, for a few seconds. Only then is it left to the next recovery.
 To see what happens when something goes wrong:
 
     --crash prepared|decided|half       end the program at this point
+            between-prepares            ... after the first prepare
+            recovering                  ... in the recovery, after the first branch it ends
     --pause working|prepared|decided    wait there for the Enter key; meanwhile stop
                                         a server, or start another coordinator
 """
@@ -145,8 +147,10 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
         add_to_balance(banks['bank_a'], from_account, -amount)
         add_to_balance(banks['bank_b'], to_account, amount)
         trouble.at('working')
-        for con in begun:                               # first phase
+        for i, con in enumerate(begun):                 # first phase
             con.tpc_prepare()
+            if i == 0:
+                trouble.at('between-prepares')
     except Exception:
         for con in begun:
             try:
@@ -192,7 +196,7 @@ def transfer(banks, log, from_account, to_account, amount, trouble):
     return gtrid
 
 
-def recover(log):
+def recover(log, trouble=None):
     """Finish what an interrupted run left behind. The caller must hold the
     CoordinatorLock. Returns the connections, and the problems by bank."""
     decided = log.decided()
@@ -209,6 +213,8 @@ def recover(log):
                 else:
                     con.tpc_rollback(xid)
                     print('%s: rolled back %s' % (name, xid.gtrid))
+                if trouble:
+                    trouble.at('recovering')
         except ERRORS as e:
             problems[name] = message(e)                 # go on with the others
     if not problems:
@@ -222,7 +228,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('transfer', nargs='*', type=int, metavar='from to amount')
     parser.add_argument('--recover', action='store_true', help='only finish interrupted transfers')
-    parser.add_argument('--crash', choices=['prepared', 'decided', 'half'])
+    parser.add_argument('--crash', choices=['between-prepares', 'prepared', 'decided', 'half', 'recovering'])
     parser.add_argument('--pause', choices=['working', 'prepared', 'decided'])
     args = parser.parse_args()
     if len(args.transfer) != (0 if args.recover else 3):
@@ -235,14 +241,15 @@ def main():
     log, banks = None, {}
     try:
         log = DecisionLog()
-        banks, problems = recover(log)
+        trouble = Trouble(args.crash, args.pause)
+        banks, problems = recover(log, trouble)
         for name, problem in problems.items():
             print('recovery not complete, %s: %s' % (name, problem), file=sys.stderr)
         if problems:
             raise SystemExit(1 if args.recover else 'nothing transferred: all databases are needed')
         if not args.recover:
             from_account, to_account, amount = args.transfer
-            gtrid = transfer(banks, log, from_account, to_account, amount, Trouble(args.crash, args.pause))
+            gtrid = transfer(banks, log, from_account, to_account, amount, trouble)
             print('transferred %d (%s)' % (amount, gtrid))
             for name, account in (('bank_a', from_account), ('bank_b', to_account)):
                 try:
