@@ -47,6 +47,7 @@ NARAYANA = ['java', '-cp', JAR, 'demo.NarayanaTransfer']
 PROGRAMS['python', 'outbox'] = [sys.executable, str(ROOT / 'python' / 'outbox.py')]
 PROGRAMS['native', 'outbox'] = PROGRAMS['python', 'outbox']
 OUTBOX_SIDES = tuple(side for side in SIDES if side != 'java')
+PROGRAMS['native', 'dtc'] = [sys.executable, str(ROOT / 'python' / 'dtc.py')]
 
 
 def environment(side, env=None):
@@ -564,6 +565,78 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(query('bank_a', 'select sum(balance) from accounts')[0][0], 5000 - 20)
         self.assertEqual(query('bank_b', 'select sum(balance) from accounts')[0][0], 5000 + 20)
         self.assertEqual(self.states(), ['delivered'] * 20 + ['refunded'])
+
+
+def limbo_numbers(bank):
+    return [row[0] for row in query(bank, 'select rdb$transaction_id from rdb$transactions '
+                                          'where rdb$transaction_state = 1 order by 1')]
+
+
+class DtcTest(unittest.TestCase):
+    """dtc.py: the two-phase commit of fbclient itself, with no decision log."""
+    @classmethod
+    def setUpClass(cls):
+        if 'native' not in SIDES:
+            raise unittest.SkipTest('needs firebird-driver and fbclient')
+
+    def setUp(self):
+        self.roll_back_all()                    # init.py does not recognise them
+        init.init(accounts=5, balance=1000)
+        self.addCleanup(self.roll_back_all)
+
+    def roll_back_all(self):
+        for number in limbo_numbers('bank_a'):
+            run('native', 'dtc', 'rollback', 'bank_a', number, ok=False)
+        for number in limbo_numbers('bank_b'):
+            run('native', 'dtc', 'rollback', 'bank_b', number, ok=False)
+
+    def test_transfer(self):
+        run('native', 'dtc', 'transfer', 1, 1, 10)
+        self.assertEqual(balances(), (990, 1010))
+        p = run('native', 'dtc', 'transfer', 1, 1, 100000, ok=False)
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(balances(), (990, 1010))
+        self.assertEqual(limbo_numbers('bank_a') + limbo_numbers('bank_b'), [])
+
+    def test_crash_left_alone(self):
+        """Our recovery does not touch them; dtc.py ends both parts at once."""
+        for action, expected in (('rollback', (1000, 1000)), ('commit', (990, 1010))):
+            with self.subTest(action=action):
+                init.init(accounts=5, balance=1000)
+                p = run('native', 'dtc', 'transfer', 1, 1, 10, '--crash', 'prepared', ok=False)
+                self.assertIn('crash: prepared', p.stdout)
+                a, b = limbo_numbers('bank_a'), limbo_numbers('bank_b')
+                self.assertEqual((len(a), len(b)), (1, 1))
+                out = run('native', 'dtc', 'list').stdout
+                self.assertIn('bank_a %d: in limbo' % a[0], out)
+                self.assertIn('bank_b %d: in limbo' % b[0], out)
+                # fbclient's description is not in the format of the drivers: no ID, nothing to recognise
+                self.assertNotEqual(in_limbo('bank_a')[0][:2], b'\x01\x05')
+                for side in TRANSFER_SIDES:
+                    run(side, 'transfer', '--recover')
+                    self.assertEqual((limbo_numbers('bank_a'), limbo_numbers('bank_b')), (a, b))
+                run('native', 'dtc', action, 'bank_a', a[0])
+                self.assertEqual(limbo_numbers('bank_a') + limbo_numbers('bank_b'), [])
+                self.assertEqual(balances(), expected)
+
+    def test_lost_before_second_phase(self):
+        """One database committed, the other in limbo, and nothing written down to say so."""
+        proxy = Proxy('bank_b')
+        with subprocess.Popen(PROGRAMS['native', 'dtc'] + ['transfer', '1', '1', '10', '--pause', 'prepared'],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env=environment('native', proxy.env)) as p:
+            self.assertEqual(p.stdout.readline().strip(), 'paused: prepared')
+            proxy.cut()
+            out, err = p.communicate('\n', timeout=60)
+        self.assertEqual(p.returncode, 1, out + err)
+        a, b = limbo_numbers('bank_a'), limbo_numbers('bank_b')
+        listed = run('native', 'dtc', 'list').stdout
+        self.assertEqual(len(b), 1)
+        self.assertIn('bank_b %d: in limbo' % b[0], listed)
+        if not a:
+            self.assertIn('not in limbo, no row', listed)       # committed, but it does not say so
+            run('native', 'dtc', 'commit', 'bank_b', b[0])
+            self.assertEqual(balances(), (990, 1010))
 
 
 POSTGRESQL = os.environ.get('BANK_PG', 'postgresql://postgres:masterkey@localhost:13053/bank_b')

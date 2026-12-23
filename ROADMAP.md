@@ -50,7 +50,8 @@ flowchart TB
 
 ## 4. More participants
 
-- [ ] Other Firebird drivers, if they can prepare with a message
+- [x] Other Firebird drivers, if they can prepare with a message: [none of them can](docs/drivers.md); fbclient's
+      own two-phase commit, which some use, is in [dtc.py](python/dtc.py)
 - [x] A transfer between Firebird and PostgreSQL, whose `PREPARE TRANSACTION` serves the same purpose:
       `transfer.py` with `BANK_B=postgresql://...`, [how it works](docs/howto.md#firebird-and-postgresql)
 

@@ -17,6 +17,7 @@ way round.** The tests prove it on every push, with real servers.
 | [Architecture](docs/architecture.md) | how the sample is built, and why |
 | [How to use it](docs/howto.md) | the code in Python and Java, side by side, and the mistakes to avoid |
 | [Interoperability](docs/interoperability.md) | the ID format byte by byte, and where the drivers differ |
+| [Other drivers](docs/drivers.md) | which other drivers could take part, .NET's `TransactionScope`, and fbclient's own two-phase commit |
 | [Operations](docs/operations.md) | finding and resolving transactions in limbo by hand |
 | [Benchmark](docs/benchmark.md), [results of every release](https://mariuz.github.io/firebird-two-phase-commit/) | what it costs, and what makes it faster |
 | [Roadmap](ROADMAP.md), [to do](TODO.md) | where it is going, and known defects |
@@ -135,6 +136,7 @@ python/
   transfer.py              the coordinator: transfer, decision log, recovery
   transfer_aio.py          the same with asyncio, every step in both databases at once
   outbox.py                the same transfer without two-phase commit, to compare
+  dtc.py                   the same with fbclient's own two-phase commit, to compare
   tool.py                  single steps
   walkthrough.py           shows what is sent and stored at each step
   bench.py                 benchmark
