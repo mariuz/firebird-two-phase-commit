@@ -35,6 +35,7 @@ import os
 import platform
 import random
 import statistics
+import sys
 import time
 import uuid
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -58,6 +59,13 @@ BATCH = 100
 
 class Conflict(Exception):
     """An update failed: another client changed the same row."""
+
+
+class NoRow(Exception):
+    """An update ended without an error but changed no row. A server bug: Firebird
+    4.0.7 and 5.0.4 do it with snapshot transactions and two-phase commit, see
+    "Firebird versions" in docs/benchmark.md. Treated like a conflict, so that
+    the transfer is rolled back and made again rather than committed half."""
 
 
 class Bench:
@@ -114,7 +122,9 @@ class Bench:
         while True:
             try:
                 parts = self.try_transfer(scenario)
-            except Conflict:
+            except Conflict as e:
+                if isinstance(e.__cause__, NoRow):
+                    print('warning: %s' % e.__cause__, file=sys.stderr, flush=True)
                 self.conflicts += 1
                 self.roll_back(scenario)
                 continue
@@ -128,6 +138,12 @@ class Bench:
                 con.tpc_rollback()
             else:
                 con.rollback()
+
+    def add(self, con, account, amount):
+        cur = self.cur[con]
+        cur.execute(self.update[con], (amount, account))
+        if cur.rowcount != 1:
+            raise NoRow('the update of account %d changed %s rows without an error' % (account, cur.rowcount))
 
     def try_transfer(self, scenario):
         # in either direction, so that no account runs dry. In the order of the
@@ -149,10 +165,10 @@ class Bench:
                 con.tpc_begin((FORMAT_ID, gtrid, 'bank_%d' % i))
         try:
             for first in firsts:
-                self.cur[self.a].execute(self.update[self.a], (-amount, first))
+                self.add(self.a, first, -amount)
             for second in seconds:
-                self.cur[other].execute(self.update[other], (amount, second))
-        except ERRORS as e:
+                self.add(other, second, amount)
+        except (NoRow,) + ERRORS as e:
             # Only here: an error in the two phases is no conflict, and must not be hidden
             raise Conflict() from e
         t1 = time.perf_counter()

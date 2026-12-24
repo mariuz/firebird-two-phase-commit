@@ -53,6 +53,45 @@ Two-phase commit scales like ordinary commits here: up to four clients, more cli
 four processors are busy, and the gain of the parallel version shrinks. Python uses one process for each client, Java one
 thread.
 
+### Clients that compete for the same accounts
+
+All clients make their transfers between the same ten accounts, so that they often want to change the same row at the
+same time. From the [preview run](https://github.com/mariuz/firebird-two-phase-commit/actions/runs/51424498032) of 23
+December 2026, Firebird 4.0.7, transfers per second of all clients together, pyfirebirdsql / firebird-driver / Jaybird:
+
+| Clients | Two ordinary commits | With log | Parallel and batches |
+|---:|---:|---:|---:|
+| 1 | 801 / 756 / 920 | 283 / 268 / 322 | 403 / 404 / 486 |
+| 2 | 1500 / 1477 / 1857 | 522 / 514 / 617 | 740 / 729 / 942 |
+| 4 | 2373 / 2346 / 3390 | 747 / 875 / 1131 | 1052 / 1126 / 1537 |
+| 8 | 2637 / 2666 / 4058 | 1009 / 1079 / 1421 | 1202 / 1270 / 1770 |
+
+* **From Firebird 4 on, competing clients cost almost nothing.** A transfer that has to wait for another one waits until
+  that one ends, and then goes on: read committed transactions read the row again instead of failing, so there was not a
+  single conflict. The numbers are about those of clients with accounts of their own, above.
+* **Firebird 3 does not read the row again.** The waiting update fails with "update conflicts with concurrent update",
+  and the transfer has to be rolled back and made again: with four clients on ten accounts, about one try in four. The
+  summary counts these conflicts. Two-phase commit changes nothing about them: a conflict comes in the first part of a
+  transfer, before the two phases, and a transaction that is rolled back there was never prepared.
+* **The prepared transaction holds its rows.** Between prepare and commit, every other transaction that wants one of
+  those rows waits. That is the price of the guarantee, and the reason to keep the two phases short: the parallel version
+  shortens the wait for everyone.
+
+### Larger transactions
+
+Each transfer changes N accounts in each database instead of one, in the order of the accounts. Preview run, Firebird
+4.0.7, transfers per second, pyfirebirdsql / firebird-driver / Jaybird:
+
+| Rows in each database | Two ordinary commits | With log | Parallel and batches |
+|---:|---:|---:|---:|
+| 1 | 830 / 821 / 935 | 286 / 291 / 320 | 400 / 412 / 488 |
+| 10 | 244 / 220 / 255 | 155 / 149 / 169 | 191 / 177 / 210 |
+| 50 | 64 / 54 / 63 | 56 / 49 / 58 | 60 / 52 / 62 |
+
+**The more work a transaction does, the less the two phases weigh.** The coordinator adds a fixed number of round trips
+to each transfer, whatever is in it. With one row, the full coordinator managed a third of the transfers of two ordinary
+commits, and half with the parallel version; with fifty rows, 88% and 94%.
+
 ### A slower network
 
 Median milliseconds of a transfer, pyfirebirdsql / firebird-driver / Jaybird, with a proxy that delays all data:
@@ -90,7 +129,8 @@ all prepared transactions again for each one, and 400 took 25 seconds.
 
 * These are tiny transactions and short runs. They show proportions, not what your system will do. In real
   transactions, with more work in them, the two phases weigh less.
-* The clients share the machine with the servers, and never compete for the same accounts.
+* The clients share the machine with the servers. Except in "Clients that compete for the same accounts", each client
+  has accounts of its own.
 * The workflow measures every Firebird version and every release on a machine of its own, and those differ, sometimes by a
   factor of two or more. Compare the numbers within one
   selection, not one selection with another.
@@ -98,7 +138,7 @@ all prepared transactions again for each one, and 400 took 25 seconds.
 
 ## Run it yourself
 
-Everything, about a quarter of an hour, or two minutes with `--quick`, which only shows that it works:
+Everything, about twenty minutes, or a few minutes with `--quick`, which only shows that it works:
 
 ```bash
 python benchmark.py results/5.json
@@ -122,7 +162,38 @@ python python/bench.py --clients 4 --scenarios two_db,two_db_tpc_log --json resu
 java -cp java/target/demo.jar demo.Bench --clients 4 --scenarios two_db,two_db_tpc_log --json results/java.json
 python report.py results/python.json results/java.json
 python python/bench.py --recovery 50
+python python/bench.py --clients 4 --shared 10 --scenarios two_db_tpc_log_both     # all clients on accounts 1 to 10
+python python/bench.py --rows 10 --scenarios two_db,two_db_tpc_log                  # 10 accounts in each database
 ```
+
+## Firebird versions
+
+**Firebird 4.0.7 and 5.0.4, the latest releases in December 2026, can lose updates under two-phase commit.** With
+snapshot transactions that compete for the same rows and are prepared before they are committed, an update sometimes
+ends without an error but changes no row, or its change is overwritten by another transaction that committed at the
+same time: two committed updates of `n = n + 1` return the same new value. The database stays valid, but the money is
+wrong. Each of six runs of 10 seconds on 5.0.4, with four or eight clients on ten rows, lost updates: up to 6 of one
+row, against about 2300 committed updates of each row.
+
+The cause is in the server, not in the drivers: firebird-driver and Jaybird show it alike, and it is gone in the
+snapshot builds of Firebird 5.0.5 (5.0.5.2067) and 6.0, which have the fixes for
+[#9301](https://github.com/FirebirdSQL/firebird/issues/9301) and
+[#9310](https://github.com/FirebirdSQL/firebird/issues/9310). Those fixes will be in 4.0.8 and 5.0.5. Until then:
+
+* use read committed transactions, as this project does with all three drivers: from Firebird 4 on they did not show
+  it;
+* check that every update changed the rows it should. `transfer.py` and `Transfer.java` do, and so do `bench.py` and
+  `Bench.java`, which roll back such a transfer and make it again, with a warning;
+* test your own version with [`repro/lost_update.py`](../repro/lost_update.py), one database and one table, no code of
+  this project:
+
+```bash
+python repro/lost_update.py inet://localhost:3050//var/lib/firebird/data/repro.fdb --isolation snapshot --mode prepare
+```
+
+It prints a line with `rows differ` or `the same new value` when updates were lost. Firebird 3.0.14 gave one update
+that changed no row in about 30 runs, in read committed mode with eight clients; the benchmark on Firebird 3 also lost money a few times before
+`bench.py` checked the rows. Whether that is the same bug is not known yet.
 
 ## How the page is made
 
