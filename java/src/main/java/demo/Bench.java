@@ -67,7 +67,14 @@ public final class Bench {
         void add(int account, long amount) throws SQLException {
             update.setLong(1, amount);
             update.setInt(2, account);
-            update.executeUpdate();
+            int changed = update.executeUpdate();
+            if (changed != 1) {
+                // A server bug (Firebird 4.0.7 and 5.0.4, see "Firebird versions" in
+                // docs/benchmark.md): rolled back and made again like a conflict
+                String message = "the update of account " + account + " changed " + changed + " rows without an error";
+                System.err.println("warning: " + message);
+                throw new SQLException(message);
+            }
         }
     }
 
